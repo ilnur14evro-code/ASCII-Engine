@@ -53,6 +53,7 @@ public class Main extends Activity {
  void error(Exception e){new AlertDialog.Builder(this).setMessage(e.toString()).setPositiveButton("OK",null).show();}
  void home(){
   stage=null;project=null;code=null;page("ASCII ENGINE   /   0.1");
+  button("GPU • Ландшафт и освещение",()->startActivity(new Intent(this,Landscape.class)));
   button("Полигон • движение слева, обзор справа",()->play(sample));
   button("Создать проект",()->{
    EditText n=new EditText(this);

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(ascii LANGUAGES CXX)
+add_library(ascii SHARED world.cpp)
+target_compile_features(ascii PRIVATE cxx_std_20)
+target_compile_options(ascii PRIVATE -O3 -Wall)
