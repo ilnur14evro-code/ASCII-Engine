@@ -38,7 +38,7 @@ public class Main extends Activity {
             saves=new Saves(fs);mods=new Mods(this,fs);patches=new Patches(fs,packages,library);compiler=new ProjectCompiler(fs,projects);
             library.recover();
             if(b!=null && b.getString("export")!=null){exportFile=Paths.get(b.getString("export"));exportName=b.getString("exportName");}
-            show("library");
+            show("home");
             if(b==null)incoming(getIntent());
         }catch(Exception e){fail(e);}
     }
@@ -74,15 +74,22 @@ public class Main extends Activity {
             v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());return in;
         });
         setContentView(root);
-        TextView header=label(title,23);header.setPadding(dp(16),dp(12),dp(12),dp(8));root.addView(header);
+        TextView header=label(title,20);
+        header.setPadding(dp(16),dp(8),dp(12),dp(6));root.addView(header);
         if(nav){
-            HorizontalScrollView hs=new HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);
-            LinearLayout row=new LinearLayout(this);hs.addView(row);root.addView(hs);
-            String[] labels={"Главная","Библиотека","Проекты","Редактор","Ресурсы","Обновления","Сохранения","Диагностика","Настройки","Справка"};
-            String[] ids={"home","library","projects","editor","resources","updates","saves","diagnostics","settings","help"};
-            for(int i=0;i<ids.length;i++){String id=ids[i];Button b=makeButton(labels[i],()->show(id));row.addView(b);}
+            LinearLayout row=new LinearLayout(this);root.addView(row);
+            String[] labels={"Главная","Проекты","Игры","Инструменты"};
+            String[] ids={"home","projects","library","tools"};
+            for(int i=0;i<ids.length;i++){
+                String id=ids[i];
+                Button tab=makeButton(labels[i],()->show(id));
+                tab.setTextSize(12);
+                if(id.equals(screen))tab.setBackgroundColor(0xff36566a);
+                row.addView(tab,new LinearLayout.LayoutParams(0,-2,1));
+            }
         }
     }
+
     private TextView label(String t,int size){TextView v=new TextView(this);v.setText(t);v.setTextSize(size);v.setTextColor(0xffe1e4e9);return v;}
     private Button makeButton(String t,Action a){
         Button b=new Button(this);b.setText(t);b.setAllCaps(false);b.setTextColor(0xffe1e4e9);
@@ -97,9 +104,16 @@ public class Main extends Activity {
     private void show(String dest){
         safe(()->{
             flush();editor=null;
-            screen=dest;base("ASCII ENGINE",true);content();
+            screen=dest;base(dest.equals("editor")?"Редактор Lua":"ASCII ENGINE",true);content();
             switch(dest){
-                case "home":line("ASCII Engine · автономная среда разработки");button("Открыть библиотеку",()->show("library"));button("Создать проект",this::newProject);break;
+                case "home":homePage();break;
+                case "tools":
+                    button("Ресурсы",()->show("resources"));
+                    button("Обновления",()->show("updates"));
+                    button("Сохранения",()->show("saves"));
+                    button("Диагностика",()->show("diagnostics"));
+                    button("Настройки",()->show("settings"));
+                    button("Справка",()->show("help"));break;
                 case "library":libraryPage();break;
                 case "projects":projectPage();break;
                 case "editor":if(project==null){line("Выберите проект");button("Проекты",()->show("projects"));}else editorPage();break;
@@ -111,6 +125,26 @@ public class Main extends Activity {
                 case "help":help();break;
             }
         });
+    }
+    private void homePage()throws Exception{
+        line("ASCII Engine");
+        button("Создать игру",this::newProject);
+        line("Разработка");
+        button("Открыть проекты и редактор",()->show("projects"));
+        if(project!=null)button("Продолжить редактирование",()->openProject(project));
+        else {
+            for(String id:projects.recent()) {
+                Path recent=EngineFiles.resolve(fs.dir("projects"),id);
+                if(Files.isRegularFile(recent.resolve("manifest.json"))) {
+                    button("Продолжить · "+ProjectManifest.read(recent).title,()->openProject(recent));
+                    break;
+                }
+            }
+        }
+        line("Установленные игры");
+        button("Открыть библиотеку",()->show("library"));
+        button("Установить игру (.agame)",()->openDocument(OPEN_PACKAGE,"*/*"));
+        button("Установить обновление (.apatch)",()->openDocument(OPEN_PACKAGE,"*/*"));
     }
     private void libraryPage()throws Exception{
         button("Установить пакет",()->openDocument(OPEN_PACKAGE,"*/*"));
@@ -146,7 +180,7 @@ public class Main extends Activity {
         }
     }
     private View gameCard(ProjectManifest m,String title,boolean grid)throws IOException{
-        LinearLayout card=new LinearLayout(this);card.setOrientation(grid?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);card.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setGravity(Gravity.START);
         card.setPadding(dp(8),dp(8),dp(8),dp(8));card.setBackgroundColor(0xff24272d);
         Path dir=library.path(m.id),image=EngineFiles.resolve(dir,grid?"cover.png":"icon.png");
         ImageView icon=new ImageView(this);icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -157,7 +191,14 @@ public class Main extends Activity {
         }else icon.setBackgroundColor(0xff383c44);
         card.addView(icon,new LinearLayout.LayoutParams(grid?-1:dp(52),grid?dp(90):dp(52)));
         TextView t=label(title,16);t.setPadding(dp(8),dp(8),dp(8),dp(8));card.addView(t);
-        card.setOnClickListener(v->safe(()->gameDetails(m)));card.setFocusable(true);
+        LinearLayout actions=new LinearLayout(this);
+        actions.setOrientation(grid?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);card.addView(actions);
+        actions.addView(makeButton("Запуск",()->launch(library.path(m.id),null)),new LinearLayout.LayoutParams(grid?-1:0,-2,grid?0:1));
+        actions.addView(makeButton("Подробнее",()->gameDetails(m)),new LinearLayout.LayoutParams(grid?-1:0,-2,grid?0:1));
+        LinearLayout management=new LinearLayout(this);
+        management.setOrientation(grid?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);card.addView(management);
+        management.addView(makeButton("Обновить",()->openDocument(OPEN_PACKAGE,"*/*")),new LinearLayout.LayoutParams(grid?-1:0,-2,grid?0:1));
+        management.addView(makeButton("Удалить",()->removeGame(m.id)),new LinearLayout.LayoutParams(grid?-1:0,-2,grid?0:1));
         return card;
     }
     private void gameDetails(ProjectManifest m)throws Exception{
@@ -232,10 +273,10 @@ public class Main extends Activity {
         if(game!=null && e.getKeyCode()!=KeyEvent.KEYCODE_BACK){game.key(e.getKeyCode(),e.getAction()!=KeyEvent.ACTION_UP);return true;}
         return super.dispatchKeyEvent(e);
     }
-    @Override public void onBackPressed(){if(game!=null){gameMenu();return;}if(!screen.equals("library"))show("library");else super.onBackPressed();}
+    @Override public void onBackPressed(){if(game!=null){gameMenu();return;}if(!screen.equals("home"))show("home");else super.onBackPressed();}
     private void newProject(){
         prompt("Название проекта","",name->safe(()->{
-            new AlertDialog.Builder(this).setTitle("Шаблон").setItems(new String[]{"Пустой проект","Базовый цикл"},(d,n)->safe(()->openProject(projects.create(name,n==1)))).show();
+            new AlertDialog.Builder(this).setTitle("Начальный код").setItems(new String[]{"Пустой файл","Базовый цикл с draw()"},(d,n)->safe(()->openProject(projects.create(name,n==1)))).show();
         }));
     }
     private void openProject(Path p)throws Exception{
