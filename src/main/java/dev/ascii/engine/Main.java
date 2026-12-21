@@ -412,7 +412,12 @@ public class Main extends Activity {
         flush();ProjectCompiler.Result r=compiler.check(project);
         if(r.ok()){message("Проверка","Ошибок нет. Скомпилировано "+r.compiled+", из кэша "+r.cached);return;}
         choose("Ошибки",r.errors,n->{
-            String err=r.errors.get(n);for(String f:projects.files(project))if(err.startsWith(f+":")){selectFile(f);break;}
+            String err=r.errors.get(n);for(String f:projects.files(project))if(err.startsWith(f+":")){
+                selectFile(f);
+                java.util.regex.Matcher line=java.util.regex.Pattern.compile("(?:^|:)([0-9]+)(?=[:\\s])").matcher(err.substring(f.length()));
+                if(line.find()&&editor!=null){CodeEditor target=editor;int number=Integer.parseInt(line.group(1));target.post(()->target.line(number));}
+                break;
+            }
         });
     }
     private void console(){

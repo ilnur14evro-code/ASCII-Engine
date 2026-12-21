@@ -17,7 +17,7 @@ public final class LuaRuntime {
         globals.load(new BaseLib()); globals.load(new PackageLib());
         globals.load(new MathLib()); globals.load(new StringLib()); globals.load(new TableLib());
         globals.load(new DebugLib(){
-            public void onInstruction(int pc,LuaValue v,int top){
+            @Override public void onInstruction(int pc,Varargs v,int top){
                 if(--budget<0)throw new LuaError("Превышен лимит инструкций");
                 super.onInstruction(pc,v,top);
             }
