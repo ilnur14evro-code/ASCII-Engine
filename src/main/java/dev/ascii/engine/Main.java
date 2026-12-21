@@ -42,7 +42,7 @@ public class Main extends Activity {
  public void onCreate(Bundle b){super.onCreate(b);cols=getPreferences(0).getInt("cols",96);limit=getPreferences(0).getInt("limit",30);home();}
  void page(String title){
   ScrollView s=new ScrollView(this);s.setFitsSystemWindows(true);
-  list=new LinearLayout(this); list.setOrientation(1);list.setPadding(32,64,32,64);
+  list=new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);list.setPadding(32,64,32,64);
   s.addView(list);setContentView(s);
   TextView h=new TextView(this);h.setText(title);h.setTextSize(24);h.setTextColor(0xff83e6cf);list.addView(h);
  }
