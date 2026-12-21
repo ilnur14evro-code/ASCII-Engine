@@ -83,7 +83,7 @@ public class Main extends Activity {
  void save(String s){
   try{
    byte[] data=s.getBytes("UTF-8");if(data.length>131072)throw new IOException("Лимит 128 КиБ");
-   Path p=project.toPath(),tmp=Paths.get(project+".tmp");
+   java.nio.file.Path p=project.toPath(),tmp=Paths.get(project+".tmp");
    Files.write(tmp,data);Files.copy(p,Paths.get(project+".bak"),StandardCopyOption.REPLACE_EXISTING);
    Files.move(tmp,p,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
    Toast.makeText(this,"Сохранено",0).show();
