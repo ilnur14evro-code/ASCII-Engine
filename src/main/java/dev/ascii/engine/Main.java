@@ -16,9 +16,30 @@ public class Main extends Activity {
  File project;
  EditText code;
  Stage stage;
- int cols=96;
+ int cols=96,limit=30;
+ String digest(String s)throws Exception{
+  byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
+  return String.format(java.util.Locale.ROOT,"%064x",new java.math.BigInteger(1,hash));
+ }
+ String applyPatch(String src,String patch)throws Exception{
+  if(!patch.startsWith("ASCII-PATCH/1\n"))return patch;
+  org.json.JSONObject p=new org.json.JSONObject(patch.substring(14));
+  if(!project.getName().equals(p.getString("file"))||!digest(src).equals(p.getString("base")))
+   throw new IOException("Другой проект или версия");
+  org.json.JSONArray edits=p.getJSONArray("edits");
+  if(edits.length()>256)throw new IOException("Слишком много замен");
+  for(int n=0;n<edits.length();n++){
+   org.json.JSONObject e=edits.getJSONObject(n);
+   String old=e.getString("old"); int pos=src.indexOf(old);
+   if(old.isEmpty()||pos<0||src.lastIndexOf(old)!=pos)throw new IOException("Неоднозначная замена "+n);
+   src=src.substring(0,pos)+e.getString("new")+src.substring(pos+old.length());
+   if(src.length()>131072)throw new IOException("Превышен размер проекта");
+  }
+  if(!digest(src).equals(p.getString("target")))throw new IOException("Ошибка контрольной суммы");
+  return src;
+ }
  String sample="function frame(t)\n  sphere(math.sin(t)*1.5, 1, 5, 1)\n  sphere(-2, .6, 4, .6)\n  label(2, 3, 'ASCII ENGINE')\nend";
- public void onCreate(Bundle b){super.onCreate(b);home();}
+ public void onCreate(Bundle b){super.onCreate(b);cols=getPreferences(0).getInt("cols",96);limit=getPreferences(0).getInt("limit",30);home();}
  void page(String title){
   ScrollView s=new ScrollView(this);s.setFitsSystemWindows(true);
   list=new LinearLayout(this); list.setOrientation(1);list.setPadding(32,64,32,64);
@@ -42,7 +63,8 @@ public class Main extends Activity {
     try{Files.write(f.toPath(),sample.getBytes("UTF-8"),StandardOpenOption.CREATE_NEW);edit(f);}catch(Exception e){error(e);}
    }).show();
   });
-  button("Сетка: "+cols+" столбцов",()->{cols=cols==96?144:cols==144?64:96;home();});
+  button("Предел кадров: "+limit+" FPS",()->{limit=limit==30?60:limit==60?20:30;getPreferences(0).edit().putInt("limit",limit).apply();home();});
+  button("Сетка: "+cols+" столбцов",()->{cols=cols==96?144:cols==144?64:96;getPreferences(0).edit().putInt("cols",cols).apply();home();});
   for(File f:getFilesDir().listFiles())if(f.getName().endsWith(".lua"))button(f.getName(),()->edit(f));
  }
  void edit(File f){
@@ -74,7 +96,7 @@ public class Main extends Activity {
    try(InputStream in=getContentResolver().openInputStream(i.getData())){
     ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int k;
     while((k=in.read(b))!=-1){if(out.size()+k>131072)throw new IOException("Слишком большой файл");out.write(b,0,k);}
-    String s=out.toString("UTF-8");
+    String s=applyPatch(code.getText().toString(),out.toString("UTF-8"));
     new AlertDialog.Builder(this).setMessage("Заменить текст? Запускайте только доверенный код.").setPositiveButton("Заменить",(d,j)->code.setText(s)).setNegativeButton("Нет",null).show();
    }
   }catch(Exception e){error(e);}
@@ -114,6 +136,12 @@ public class Main extends Activity {
    for(String k:new String[]{"debug","package","pcall","xpcall","collectgarbage"})g.set(k,LuaValue.NIL);
    budget=100000;
    LuaC.install(g);
+   g.set("camera",new VarArgFunction(){public Varargs invoke(Varargs args){
+    return LuaValue.varargsOf(new LuaValue[]{valueOf(x),valueOf(z),valueOf(yaw),valueOf(pitch)});
+   }});
+   g.set("screen",new VarArgFunction(){public Varargs invoke(Varargs args){
+    return LuaValue.varargsOf(new LuaValue[]{valueOf(w),valueOf(h)});
+   }});
    g.set("sphere",new VarArgFunction(){public Varargs invoke(Varargs a){
     if(count<64){for(int j=0;j<4;j++)balls[count][j]=(float)a.checkdouble(j+1);count++;}return NONE;
    }});
@@ -135,6 +163,14 @@ public class Main extends Activity {
    if(a==1||a==6||a==3){if(id==left||a==3){left=-1;dx=dy=0;}if(id==right||a==3)right=-1;}
    return true;
   }
+  boolean clear(float px,float pz){
+   for(int k=0;k<count;k++){
+    float[] f=balls[k];float r=f[3]+.28f;
+    float a=px-f[0],b=pz-f[2],y=Math.max(0,Math.max(.28f-f[1],f[1]-1.55f));
+    if(a*a+b*b+y*y<r*r && a*a+b*b<(x-f[0])*(x-f[0])+(z-f[2])*(z-f[2]))return false;
+   }
+   return true;
+  }
   protected void onDraw(Canvas c){
    if(stage!=this)return;
    long now=System.nanoTime();float dt=Math.min(.05f,(now-last)*1e-9f);last=now;
@@ -142,9 +178,12 @@ public class Main extends Activity {
    w=cols;float cell=getWidth()/(float)w;h=Math.max(1,(int)(getHeight()/(2*cell)));
    if(grid==null||grid.length!=w*h)grid=new char[w*h];
    java.util.Arrays.fill(grid,'\0');count=0;
-   budget=50000;try{frame.call(LuaValue.valueOf((now-start)*1e-9));}catch(Exception e){post(()->{if(stage==this){Main.this.onBackPressed();error(e);}});return;}
+   budget=50000;try{frame.call(LuaValue.valueOf((now-start)*1e-9),LuaValue.valueOf(dt));}catch(Exception e){post(()->{if(stage==this){Main.this.onBackPressed();error(e);}});return;}
    double s=Math.sin(yaw),q=Math.cos(yaw);
-   x+=3*dt*(dx*q+dy*s);z+=3*dt*(dy*q-dx*s);
+   double step=3*dt/Math.max(1,Math.sqrt(dx*dx+dy*dy));
+   float nx=x+(float)(step*(dx*q+dy*s)),nz=z+(float)(step*(dy*q-dx*s));
+   if(clear(nx,z))x=nx;
+   if(clear(x,nz))z=nz;
    String ramp=" .:;-~=+!*ox%#@";
    for(int j=0;j<h;j++)for(int i=0;i<w;i++){
     if(grid[j*w+i]!=0)continue;
@@ -161,7 +200,7 @@ public class Main extends Activity {
    }
    c.drawColor(0xff080d11);ink.setTextSize(16);ink.setTextSize(16*cell/ink.measureText("M"));
    for(int j=0;j<h;j++)c.drawText(grid,j*w,w,0,(j+.83f)*cell*2,ink);
-   ink.setTextSize(32);c.drawText(fps+" FPS",24,getHeight()-96,ink);postInvalidateOnAnimation();
+   ink.setTextSize(32);c.drawText(fps+" FPS",24,getHeight()-96,ink);postInvalidateDelayed(Math.max(0L,(1000000000L/limit-(System.nanoTime()-now))/1000000L));
   }
  }
 }
