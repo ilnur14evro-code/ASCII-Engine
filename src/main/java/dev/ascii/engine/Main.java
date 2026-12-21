@@ -104,14 +104,14 @@ public class Main extends Activity {
   Stage(String src){
    super(Main.this);ink.setTypeface(Typeface.MONOSPACE);ink.setColor(0xffd0ece6);
    Globals g=new Globals();g.load(new BaseLib());g.load(new PackageLib());g.load(new MathLib());g.load(new StringLib());g.load(new TableLib());
-   for(String k:new String[]{"require","package","loadfile","dofile","load","print"})g.set(k,LuaValue.NIL);
+   for(String k:new String[]{"require","loadfile","dofile","load","print"})g.set(k,LuaValue.NIL);
    g.load(new DebugLib(){
     public void onInstruction(int pc, LuaValue value, int top){
      if(--budget<0)throw new LuaError("Лимит инструкций Lua");
      super.onInstruction(pc,value,top);
     }
    });
-   for(String k:new String[]{"debug","pcall","xpcall","collectgarbage"})g.set(k,LuaValue.NIL);
+   for(String k:new String[]{"debug","package","pcall","xpcall","collectgarbage"})g.set(k,LuaValue.NIL);
    budget=100000;
    LuaC.install(g);
    g.set("sphere",new VarArgFunction(){public Varargs invoke(Varargs a){
