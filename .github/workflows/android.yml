@@ -14,8 +14,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle assembleDebug
+      - run: gradle assembleDebug testDebugUnitTest lintDebug --continue
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ASCII-Engine
           path: build/outputs/apk/debug/*.apk
