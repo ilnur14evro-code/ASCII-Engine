@@ -54,7 +54,8 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
  float lx,ly,rx,ry;
  volatile float forward,side,yaw,pitch=-.16f;
  float x,z;
- int program,uniform,eye,grid,tex,cols,rows;
+ int program,asciiProgram,uniform,eye,grid,tex,cols,rows;
+ int sceneFbo,sceneColor,sceneDepth,quad;
  long last;
  final float[] projection=new float[16],camera=new float[16],vp=new float[16];
  final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -129,6 +130,9 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   if(a[0]==0)throw new IllegalStateException(glGetProgramInfoLog(program));
   glUseProgram(program);lighting.link(program);uniform=glGetUniformLocation(program,"vp");
   eye=glGetUniformLocation(program,"eye");grid=glGetUniformLocation(program,"cell");
+  asciiProgram=glCreateProgram();int av=shader(GL_VERTEX_SHADER,"ascii.vert"),af=shader(GL_FRAGMENT_SHADER,"ascii.frag");
+  glAttachShader(asciiProgram,av);glAttachShader(asciiProgram,af);glLinkProgram(asciiProgram);glDeleteShader(av);glDeleteShader(af);
+  glGetProgramiv(asciiProgram,GL_LINK_STATUS,a,0);if(a[0]==0)throw new IllegalStateException(glGetProgramInfoLog(asciiProgram));
   Bitmap atlas=Bitmap.createBitmap(32*16,48,Bitmap.Config.ARGB_8888);
   Canvas c=new Canvas(atlas);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
   p.setTypeface(Typeface.MONOSPACE);p.setTextSize(42);p.setColor(Color.WHITE);
@@ -139,12 +143,18 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   GLUtils.texImage2D(GL_TEXTURE_2D,0,atlas,0);atlas.recycle();
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  glGenBuffers(1,a,0);quad=a[0];glBindBuffer(GL_ARRAY_BUFFER,quad);
+  FloatBuffer screen=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();screen.put(new float[]{-1,-1,1,-1,-1,1,1,1}).flip();glBufferData(GL_ARRAY_BUFFER,32,screen,GL_STATIC_DRAW);
   if(script!=null&&scene==null)scene=new Scene(this,script);
   if(scene!=null)scene.upload();
-  glEnable(GL_DEPTH_TEST);glClearColor(.055f,.095f,.15f,1);
+  glEnable(GL_DEPTH_TEST);glClearColor(0,0,0,1);
  }
  public void onSurfaceChanged(GL10 unused,int w,int h){
   if(failed)return;glViewport(0,0,w,h);
+  int[] ids=new int[1];glGenTextures(1,ids,0);sceneColor=ids[0];glBindTexture(GL_TEXTURE_2D,sceneColor);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,null);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  glGenRenderbuffers(1,ids,0);sceneDepth=ids[0];glBindRenderbuffer(GL_RENDERBUFFER,sceneDepth);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,w,h);
+  glGenFramebuffers(1,ids,0);sceneFbo=ids[0];glBindFramebuffer(GL_FRAMEBUFFER,sceneFbo);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,sceneColor,0);glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,sceneDepth);
+  if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("ASCII scene framebuffer unavailable");glBindFramebuffer(GL_FRAMEBUFFER,0);
   Matrix.perspectiveM(projection,0,67,w/(float)Math.max(h,1),.08f,105);
   cols=Math.max(1,w/9);rows=Math.max(1,h/15);
   glUniform2f(grid,w/(float)cols,h/(float)rows);
@@ -204,7 +214,7 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   stream((int)Math.floor(x/16),(int)Math.floor(z/16));
   Matrix.setLookAtM(camera,0,x,y,z,x+s*p,y+(float)Math.sin(b),z-q*p,0,1,0);
   Matrix.multiplyMM(vp,0,projection,0,camera,0);
-  lighting.apply(dt);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+  lighting.apply(dt);glBindFramebuffer(GL_FRAMEBUFFER,sceneFbo);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
   glUniformMatrix4fv(uniform,1,false,vp,0);glUniform3f(eye,x,y,z);
   for(int i=0;i<3;i++)glEnableVertexAttribArray(i);
   for(Tile t:tiles.values()){
@@ -215,6 +225,10 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
    glDrawArrays(GL_TRIANGLES,0,t.count);
   }
   if(scene!=null)scene.draw();
+  glBindFramebuffer(GL_FRAMEBUFFER,0);glDisable(GL_DEPTH_TEST);glUseProgram(asciiProgram);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,sceneColor);
+  glUniform1i(glGetUniformLocation(asciiProgram,"scene"),0);glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,tex);glUniform1i(glGetUniformLocation(asciiProgram,"atlas"),1);
+  glUniform2f(glGetUniformLocation(asciiProgram,"grid"),cols,rows);glUniform2f(glGetUniformLocation(asciiProgram,"viewport"),getWidth(),getHeight());glUniform3f(glGetUniformLocation(asciiProgram,"ink"),.82f,.92f,.86f);
+  glBindBuffer(GL_ARRAY_BUFFER,quad);int pos=glGetAttribLocation(asciiProgram,"position");glEnableVertexAttribArray(pos);glVertexAttribPointer(pos,2,GL_FLOAT,false,8,0);glDrawArrays(GL_TRIANGLE_STRIP,0,4);glEnable(GL_DEPTH_TEST);
   hud(now);
  }
 }
