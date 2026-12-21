@@ -18,16 +18,6 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:scheme="content" android:mimeType="application/x-ascii-engine"/>
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-                <data android:scheme="file" android:pathPattern=".*\\.agame"/>
-                <data android:scheme="file" android:pathPattern=".*\\.apatch"/>
-                <data android:scheme="file" android:pathPattern=".*\\.aproject"/>
-                <data android:scheme="file" android:pathPattern=".*\\.asave"/>
-                <data android:scheme="file" android:pathPattern=".*\\.amod"/>
-                <data android:scheme="file" android:pathPattern=".*\\.apack"/>
-            </intent-filter>
         </activity>
     </application>
 </manifest>

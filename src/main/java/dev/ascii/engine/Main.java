@@ -143,7 +143,7 @@ public class Main extends Activity {
         if(games.isEmpty())line("Библиотека пуста. Установите .agame или соберите проект.");
     }
     private View gameCard(ProjectManifest m,String title,boolean grid)throws IOException{
-        LinearLayout card=new LinearLayout(this);card.setOrientation(grid?1:0);card.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout card=new LinearLayout(this);card.setOrientation(grid?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(8),dp(8),dp(8),dp(8));card.setBackgroundColor(0xff24272d);
         Path dir=library.path(m.id),image=EngineFiles.resolve(dir,grid?"cover.png":"icon.png");
         ImageView icon=new ImageView(this);icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -252,7 +252,7 @@ public class Main extends Activity {
                     case 0:openProject(p);break;
                     case 1:metadata(p,m);break;
                     case 2:prompt("Название копии",m.title+" копия",s->safe(()->openProject(projects.duplicate(p,s))));break;
-                    case 3:projects.checkpoint(p);Toast.makeText(this,"Снимок сохранён",0).show();break;
+                    case 3:projects.checkpoint(p);Toast.makeText(this,"Снимок сохранён",Toast.LENGTH_SHORT).show();break;
                     case 4:packExport(p,"aproject");break;
                     case 5:buildGame(p);break;
                     case 6:confirm("Удалить проект?",m.title,()->{projects.remove(p);if(p.equals(project)){project=null;buffers.clear();}show("projects");});break;
@@ -338,7 +338,7 @@ public class Main extends Activity {
             }));}
             else if(n==1)prompt("Каталог","scripts",s->safe(()->{Files.createDirectories(EngineFiles.resolve(project,s));fileTree();}));
             else if(n==2)openDocument(IMPORT_RESOURCE,"*/*");
-            else if(n==3){projects.checkpoint(project);Toast.makeText(this,"Снимок сохранён",0).show();}
+            else if(n==3){projects.checkpoint(project);Toast.makeText(this,"Снимок сохранён",Toast.LENGTH_SHORT).show();}
             else if(n==4)fileHistory();
             else selectFile(files.get(n-5));
         });
@@ -722,7 +722,7 @@ public class Main extends Activity {
         SharedPreferences p=getPreferences(0);
         button("Доверенные ключи · импорт DER",()->openDocument(TRUST_KEY,"*/*"));
         button("Ключ подписи · PKCS#8 DER",()->openDocument(SIGN_KEY,"*/*"));
-        button("Убрать ключ подписи из памяти",()->{signingKey=null;signingId=null;Toast.makeText(this,"Удалён",0).show();});
+        button("Убрать ключ подписи из памяти",()->{signingKey=null;signingId=null;Toast.makeText(this,"Удалён",Toast.LENGTH_SHORT).show();});
         button("Размер редактора · "+p.getInt("font",15),()->prompt("Размер шрифта",""+p.getInt("font",15),s->safe(()->{
             int n=Integer.parseInt(s);if(n<10||n>32)throw new IOException("Диапазон 10–32");
             p.edit().putInt("font",n).apply();show("settings");
