@@ -25,6 +25,23 @@ public final class LuaRuntime {
         for(String k:new String[]{"debug","package","dofile","loadfile","load","collectgarbage","pcall","xpcall","print","module","luajava","io","os","coroutine"})
             globals.set(k,LuaValue.NIL);
         LuaC.install(globals);
+        LuaValue strings=globals.get("string"),rep=strings.get("rep");
+        strings.set("rep",new VarArgFunction(){public Varargs invoke(Varargs a){
+            String value=a.checkjstring(1);int count=a.checkint(2);
+            if(count<0||(long)value.length()*count>1048576)throw new LuaError("Лимит строки");
+            return rep.invoke(a);
+        }});
+        LuaValue tables=globals.get("table"),concat=tables.get("concat");
+        tables.set("concat",new VarArgFunction(){public Varargs invoke(Varargs a){
+            LuaValue t=a.checktable(1);int first=a.optint(3,1),last=a.optint(4,t.length());
+            if((long)last-first>100000)throw new LuaError("Лимит таблицы");
+            long size=0;for(int i=first;i<=last;i++){
+                LuaValue v=t.get(i);if(v.isstring())size+=v.tojstring().length();
+                if(size>1048576)throw new LuaError("Лимит строки");
+                if(i==Integer.MAX_VALUE)break;
+            }
+            return concat.invoke(a);
+        }});
         globals.set("require",new OneArgFunction(){public LuaValue call(LuaValue name){
             String n=name.checkjstring();
             if(!n.matches("[A-Za-z_][A-Za-z_0-9]*(\\.[A-Za-z_][A-Za-z_0-9]*)*"))throw new LuaError("Неверное имя модуля");
@@ -54,6 +71,9 @@ public final class LuaRuntime {
     public interface Function { Varargs invoke(Varargs args); }
     public String evaluate(String source){
         if(source.length()>131072)throw new LuaError("Слишком длинная команда");
-        budget=100000;return globals.load(source,"console").call().tojstring();
+        budget=100000;LuaValue chunk;
+        try{chunk=globals.load("return "+source,"console");}
+        catch(LuaError e){chunk=globals.load(source,"console");}
+        return chunk.call().tojstring();
     }
 }

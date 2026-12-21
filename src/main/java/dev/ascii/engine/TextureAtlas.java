@@ -3,10 +3,11 @@ package dev.ascii.engine;
 import android.graphics.*;
 import java.io.*;
 import java.nio.file.*;
+import java.nio.file.Path;
 
 public final class TextureAtlas {
     private static final int TILE=128,W=512,H=256;
-    private final Bitmap atlas=Bitmap.createBitmap(W,H,Bitmap.Config_ARGB_8888);
+    private final Bitmap atlas=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
     private int count;private byte[] pixels;
     public TextureAtlas(){atlas.eraseColor(Color.WHITE);}
     public int load(Path file)throws IOException{

@@ -9,7 +9,7 @@ import java.util.*;
 
 public final class TouchControls extends View {
     public static final class Control {
-        public String id,type;public float x,y,r,alpha,sensitivity;public int finger=-1;public float dx,dy;
+        public String id,type;public float x,y,r,alpha,sensitivity;public int finger=-1;public float dx,dy,liveX,liveY;
         Control(String id,String type,float x,float y,float r,float alpha,float sensitivity){
             this.id=id;this.type=type;this.x=x;this.y=y;this.r=r;this.alpha=alpha;this.sensitivity=sensitivity;
         }
@@ -32,7 +32,8 @@ public final class TouchControls extends View {
     }
     public void add(String id,String type){
         if(find(id)!=null)throw new IllegalArgumentException("Имя уже используется");
-        controls.add(new Control(id,type,.5f,.5f,.12f,.45f,1));save();
+        float x=type.equals("button")||type.equals("pedal")?.8f:.2f;
+        controls.add(new Control(id,type,x,.75f,.12f,.45f,1));save();
     }
     public List<Control> list(){return controls;}
     public Control find(String id){for(Control c:controls)if(c.id.equals(id))return c;return null;}
@@ -50,19 +51,27 @@ public final class TouchControls extends View {
     public void touch(int action,int id,float x,float y){
         if(action==MotionEvent.ACTION_CANCEL){for(Control c:controls){c.finger=-1;c.dx=c.dy=0;}invalidate();return;}
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN){
-            Control c=hit(x,y);if(c!=null&&c.finger<0){c.finger=id;update(c,x,y);}
+            Control c=hit(x,y);
+            if(c==null)for(Control candidate:controls)if(candidate.type.equals("floating")&&candidate.finger<0&&
+                (candidate.x<.5f?x<getWidth()/2f:x>=getWidth()/2f)){c=candidate;break;}
+            if(c!=null&&c.finger<0){
+                c.finger=id;c.liveX=c.type.equals("floating")||c.type.equals("swipe")?x:c.x*getWidth();
+                c.liveY=c.type.equals("floating")||c.type.equals("swipe")?y:c.y*getHeight();update(c,x,y);
+            }
         }else for(Control c:controls)if(c.finger==id){
             if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP){c.finger=-1;c.dx=c.dy=0;}
             else update(c,x,y);
         }invalidate();
     }
     private void update(Control c,float x,float y){
-        float r=Math.max(1,radius(c)),dx=(x-c.x*getWidth())/r,dy=(y-c.y*getHeight())/r;
+        if(c.type.equals("button")){c.dx=1;c.dy=0;return;}
+        float r=Math.max(1,radius(c)),dx=(x-c.liveX)/r,dy=(y-c.liveY)/r;
         float len=Math.max(1,(float)Math.hypot(dx,dy));c.dx=dx/len*c.sensitivity;c.dy=dy/len*c.sensitivity;
     }
     @Override protected void onDraw(Canvas canvas){
         for(Control c:controls){
-            float x=c.x*getWidth(),y=c.y*getHeight(),r=radius(c);
+            if(!editing&&c.type.equals("swipe")&&c.finger<0)continue;
+            float x=c.finger>=0?c.liveX:c.x*getWidth(),y=c.finger>=0?c.liveY:c.y*getHeight(),r=radius(c);
             int alpha=Math.max(0,Math.min(255,(int)(255*c.alpha)));
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(3);paint.setColor(Color.argb(alpha,220,225,230));
             canvas.drawCircle(x,y,r,paint);

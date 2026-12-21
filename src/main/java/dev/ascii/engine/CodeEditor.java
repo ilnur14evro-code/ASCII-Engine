@@ -59,6 +59,33 @@ public final class CodeEditor extends EditText {
         if(p<0)p=getText().toString().indexOf(q);if(p>=0)setSelection(p,p+q.length());
     }
     public void line(int n){Layout l=getLayout();if(l!=null&&n>0&&n<=l.getLineCount())setSelection(l.getLineStart(n-1));}
+    private final BackgroundColorSpan[] brackets=new BackgroundColorSpan[2];
+    @Override protected void onSelectionChanged(int start,int end){
+        super.onSelectionChanged(start,end);Editable e=getText();if(e==null||brackets==null)return;
+        for(int i=0;i<2;i++)if(brackets[i]!=null){e.removeSpan(brackets[i]);brackets[i]=null;}
+        if(start!=end||start<0)return;String s=e.toString(),opens="([{",closes=")]}";
+        int at=start>0&&"()[]{}".indexOf(s.charAt(start-1))>=0?start-1:start;
+        if(at>=s.length())return;char ch=s.charAt(at);int k=opens.indexOf(ch),dir=1;
+        if(k<0){k=closes.indexOf(ch);dir=-1;}if(k<0)return;
+        char target=dir>0?closes.charAt(k):opens.charAt(k);int depth=0;
+        for(int i=at;i>=0&&i<s.length();i+=dir){
+            char v=s.charAt(i);if(v==ch)depth++;else if(v==target&&--depth==0){
+                brackets[0]=new BackgroundColorSpan(0xff46645d);brackets[1]=new BackgroundColorSpan(0xff46645d);
+                e.setSpan(brackets[0],at,at+1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                e.setSpan(brackets[1],i,i+1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);break;
+            }
+        }
+    }
+    @Override public android.view.inputmethod.InputConnection onCreateInputConnection(android.view.inputmethod.EditorInfo info){
+        android.view.inputmethod.InputConnection base=super.onCreateInputConnection(info);
+        if(base==null)return null;
+        return new android.view.inputmethod.InputConnectionWrapper(base,false){
+            @Override public boolean commitText(CharSequence text,int cursor){
+                if(text!=null&&text.length()==1&&"([{'".indexOf(text.charAt(0))>=0){insert(text.toString());return true;}
+                return super.commitText(text,cursor);
+            }
+        };
+    }
     @Override public boolean onKeyDown(int key,KeyEvent e){
         if(key==KeyEvent.KEYCODE_ENTER && getSelectionStart()>=0){
             String s=getText().toString();int p=getSelectionStart(),start=s.lastIndexOf('\n',Math.max(0,p-1))+1,end=start;
