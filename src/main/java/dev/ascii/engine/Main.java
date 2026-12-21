@@ -69,7 +69,7 @@ public class Main extends Activity {
         new AlertDialog.Builder(this).setTitle(title).setMessage(msg).setPositiveButton("Да",(d,n)->safe(a)).setNegativeButton("Отмена",null).show();
     }
     private void base(String title,boolean nav){
-        root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xff14161a);
+        root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff14161a);
         root.setOnApplyWindowInsetsListener((v,in)->{
             v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());return in;
         });
@@ -90,7 +90,7 @@ public class Main extends Activity {
     }
     private void content(){
         scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(12),dp(8),dp(12),dp(20));scroll.addView(body);
+        body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(12),dp(8),dp(12),dp(20));scroll.addView(body);
     }
     private void button(String t,Action a){body.addView(makeButton(t,a));}
     private void line(String t){TextView v=label(t,15);v.setPadding(dp(8),dp(8),dp(8),dp(8));body.addView(v);}
@@ -260,7 +260,7 @@ public class Main extends Activity {
             })).setNegativeButton("Закрыть",null).show();
     }
     private void metadata(Path p,ProjectManifest m){
-        LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         EditText title=field(form,"Название",m.title),author=field(form,"Автор",m.author),
             version=field(form,"Версия",m.version),desc=field(form,"Описание",m.description);
         new AlertDialog.Builder(this).setTitle("Метаданные").setView(form).setPositiveButton("Сохранить",(d,n)->safe(()->{
@@ -383,7 +383,7 @@ public class Main extends Activity {
         // Project search is available from the console command search.
     }
     private void replace(){
-        LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         EditText from=field(form,"Найти",""),to=field(form,"Заменить на","");
         new AlertDialog.Builder(this).setTitle("Заменить все").setView(form).setPositiveButton("Заменить",(d,n)->
             editor.find(from.getText().toString(),true,to.getText().toString())).setNegativeButton("Отмена",null).show();
@@ -421,7 +421,7 @@ public class Main extends Activity {
         });
     }
     private void console(){
-        LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         TextView output=label("help — команды и Lua",14);form.addView(output);
         EditText cmd=field(form,"Команда или Lua","");cmd.setSingleLine(true);
         final ConsoleSession session;
@@ -616,7 +616,7 @@ public class Main extends Activity {
             (d,n,checked)->mods.enable(id,names.get(n),checked)).setPositiveButton("Готово",null).show();
     }
     private void gameSettings(String id){
-        SharedPreferences p=getSharedPreferences("game-"+id,0);LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        SharedPreferences p=getSharedPreferences("game-"+id,0);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         EditText grid=field(form,"Ширина сетки 32–240",""+p.getInt("gridWidth",getPreferences(0).getInt("gridWidth",100)));
         CheckBox fps=new CheckBox(this);fps.setText("Экономичный режим · 30 FPS");fps.setChecked(p.getInt("fps",60)==30);form.addView(fps);
         new AlertDialog.Builder(this).setTitle("Настройки игры").setView(form).setPositiveButton("Сохранить",(d,n)->safe(()->{
@@ -627,11 +627,11 @@ public class Main extends Activity {
     private void sceneEditor()throws Exception{
         flush();Path scene=EngineFiles.resolve(project,"scenes/main.scene.json");
         SceneDocument doc=SceneDocument.read(scene);SceneEditor view=new SceneEditor(this,doc);
-        LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.addView(view,new LinearLayout.LayoutParams(-1,dp(300)));
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);form.addView(view,new LinearLayout.LayoutParams(-1,dp(300)));
         form.addView(makeButton("Добавить объект",()->{SceneDocument.Node n=new SceneDocument.Node();doc.nodes.add(n);view.selected=n;view.invalidate();}));
         form.addView(makeButton("Свойства",()->{
             SceneDocument.Node n=view.selected;if(n==null){message("Сцена","Выберите объект");return;}
-            LinearLayout fields=new LinearLayout(this);fields.setOrientation(1);
+            LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
             EditText name=field(fields,"Имя",n.name),x=field(fields,"X",""+n.x),y=field(fields,"Y",""+n.y),
                 z=field(fields,"Z",""+n.z),r=field(fields,"Радиус",""+n.r),color=field(fields,"Цвет ARGB",""+Integer.toHexString(n.color));
             CheckBox dynamic=new CheckBox(this);dynamic.setText("Динамический");dynamic.setChecked(n.dynamic);fields.addView(dynamic);
@@ -655,7 +655,7 @@ public class Main extends Activity {
     }
     private void controls(String id){
         TouchControls layout=new TouchControls(this,id);layout.editing=true;
-        LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
         form.addView(label("Перетаскивайте элементы. Параметры доступны в списке.",15));
         form.addView(layout,new LinearLayout.LayoutParams(-1,dp(300)));
         Button add=makeButton("Добавить",()->prompt("Имя элемента","move",name->
@@ -666,7 +666,7 @@ public class Main extends Activity {
         form.addView(makeButton("Параметры элемента",()->{
             List<String> names=new ArrayList<>();for(TouchControls.Control c:layout.list())names.add(c.id+" · "+c.type);
             choose("Элемент",names,n->{
-                TouchControls.Control c=layout.list().get(n);LinearLayout fields=new LinearLayout(this);fields.setOrientation(1);
+                TouchControls.Control c=layout.list().get(n);LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
                 EditText radius=field(fields,"Радиус 0.02–0.5",""+c.r),alpha=field(fields,"Прозрачность 0–1",""+c.alpha),
                     sensitivity=field(fields,"Чувствительность 0.1–4",""+c.sensitivity);
                 new AlertDialog.Builder(this).setTitle(c.id).setView(fields).setPositiveButton("Сохранить",(d,k)->safe(()->{
