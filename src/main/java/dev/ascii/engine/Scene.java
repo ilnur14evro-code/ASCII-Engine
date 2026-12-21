@@ -6,7 +6,7 @@ import java.nio.*;
 import static android.opengl.GLES30.*;
 
 final class Scene {
- static final String EXAMPLE="function start()\n  for i=-4,4 do\n    local id=box(i*2,ground(i*2,-8)+4,-8,1,1,1,0.9,0.5,0.2)\n    dynamic(id,true)\n  end\nend\nfunction frame(t,dt)\n  local x,y,z=camera()\n  label(2,3,'GPU / '..math.floor(t))\nend";
+ static final String EXAMPLE="function start()\n  daytime(17,180)\n  light(1,0,ground(0,-8)+3,-8,9,3,1,0.3)\n  for i=-4,4 do\n    local id=box(i*2,ground(i*2,-8)+4,-8,1,1,1,0.9,0.5,0.2)\n    dynamic(id,true)\n  end\nend\nfunction frame(t,dt)\n  local x,y,z=camera()\n  label(2,3,'GPU / '..math.floor(t))\nend";
  static final int MAX=512;
  static final class Body {
   float x,y,z,w,h,d,r,g,b,vx,vy,vz;
@@ -57,6 +57,38 @@ final class Scene {
   });
   for(String name:new String[]{"package","require","load","loadfile","dofile","debug","print","pcall","xpcall","collectgarbage","setmetatable"})g.set(name,LuaValue.NIL);
   LuaC.install(g);
+  SoundBank audio=host.sound;
+  Lighting light=host.lighting;
+  bind(g,"tone",a->LuaValue.valueOf(audio.tone(a.checkint(1),a.checkint(2),a.optint(3,0))));
+  bind(g,"loaded",a->LuaValue.valueOf(audio.loaded(a.checkint(1))));
+  bind(g,"play",a->LuaValue.valueOf(audio.play(a.checkint(1),num(a,2),num(a,3),num(a,4),a.optboolean(5,false))));
+  bind(g,"stop",a->{audio.stop(a.checkint(1));return LuaValue.NONE;});
+  bind(g,"volume",a->{audio.master(num(a,1));return LuaValue.NONE;});
+  bind(g,"sound_at",a->{
+   float dx=num(a,2)-host.x,dy=num(a,3)-camY,dz=num(a,4)-host.z;
+   float range=Math.max(.1f,num(a,5)),dist=(float)Math.sqrt(dx*dx+dy*dy+dz*dz);
+   float pan=(float)(dx*Math.cos(host.yaw)+dz*Math.sin(host.yaw))/Math.max(.1f,dist);
+   float gain=Math.max(0,1-dist/range);
+   return LuaValue.valueOf(gain==0?0:audio.play(a.checkint(1),gain*gain,pan,1,false));
+  });
+  bind(g,"daytime",a->{
+   if(a.narg()>0)light.hour=(num(a,1)%24+24)%24;
+   if(a.narg()>1)light.period=Math.max(0,num(a,2));
+   return LuaValue.valueOf(light.hour);
+  });
+  bind(g,"fog",a->{
+   light.fogNear=Math.min(72,Math.max(0,num(a,1)));
+   light.fogFar=Math.min(76,Math.max(light.fogNear+1,num(a,2)));
+   return LuaValue.NONE;
+  });
+  bind(g,"exposure",a->{light.exposure=Math.max(.1f,Math.min(6,num(a,1)));return LuaValue.NONE;});
+  bind(g,"light",a->{
+   int i=a.checkint(1)-1;
+   if(i<0||i>=8)throw new LuaError("Свет: индекс 1..8");
+   if(a.narg()==1)light.set(i,0,0,0,0,0,0,0);
+   else light.set(i,num(a,2),num(a,3),num(a,4),num(a,5),num(a,6),num(a,7),num(a,8));
+   return LuaValue.NONE;
+  });
   bind(g,"box",a->{
    int i=0;while(i<MAX&&bodies[i]!=null)i++;
    if(i==MAX)throw new LuaError("Лимит 512 объектов");

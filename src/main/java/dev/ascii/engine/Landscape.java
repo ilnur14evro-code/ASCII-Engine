@@ -19,6 +19,8 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
  static native int chunk(ByteBuffer b,int x,int z);
  GLSurfaceView view;
  Scene scene;
+ SoundBank sound;
+ Lighting lighting=new Lighting();
  String script;
  volatile boolean failed;
  int limit;
@@ -69,7 +71,7 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
  protected void onCreate(Bundle b){
   super.onCreate(b);
   getWindow().getDecorView().setSystemUiVisibility(5894);
-  view=new GLSurfaceView(this);
+  sound=new SoundBank(getCacheDir());view=new GLSurfaceView(this);
   view.setEGLContextClientVersion(3);
   view.setEGLConfigChooser(8,8,8,8,24,0);
   view.setRenderer(this);
@@ -83,9 +85,9 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   overlay.setShadowLayer(3,1,1,Color.BLACK);
   layout.addView(overlay);setContentView(layout);
  }
- protected void onPause(){super.onPause();forward=side=0;left=right=-1;view.onPause();}
- protected void onResume(){super.onResume();view.onResume();}
- protected void onDestroy(){generation++;worker.shutdownNow();super.onDestroy();}
+ protected void onPause(){super.onPause();forward=side=0;left=right=-1;view.onPause();sound.pause();}
+ protected void onResume(){super.onResume();sound.resume();view.onResume();}
+ protected void onDestroy(){generation++;worker.shutdownNow();sound.close();super.onDestroy();}
  boolean touch(MotionEvent e){
   int i=e.getActionIndex(),a=e.getActionMasked(),id=e.getPointerId(i);
   float u=e.getX(i),v=e.getY(i),h=Math.max(1,view.getHeight());
@@ -125,7 +127,7 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   glDeleteShader(v);glDeleteShader(f);
   int[] a=new int[1];glGetProgramiv(program,GL_LINK_STATUS,a,0);
   if(a[0]==0)throw new IllegalStateException(glGetProgramInfoLog(program));
-  glUseProgram(program);uniform=glGetUniformLocation(program,"vp");
+  glUseProgram(program);lighting.link(program);uniform=glGetUniformLocation(program,"vp");
   eye=glGetUniformLocation(program,"eye");grid=glGetUniformLocation(program,"cell");
   Bitmap atlas=Bitmap.createBitmap(32*16,48,Bitmap.Config.ARGB_8888);
   Canvas c=new Canvas(atlas);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -202,7 +204,7 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   stream((int)Math.floor(x/16),(int)Math.floor(z/16));
   Matrix.setLookAtM(camera,0,x,y,z,x+s*p,y+(float)Math.sin(b),z-q*p,0,1,0);
   Matrix.multiplyMM(vp,0,projection,0,camera,0);
-  glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+  lighting.apply(dt);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
   glUniformMatrix4fv(uniform,1,false,vp,0);glUniform3f(eye,x,y,z);
   for(int i=0;i<3;i++)glEnableVertexAttribArray(i);
   for(Tile t:tiles.values()){
