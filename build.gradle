@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+ namespace 'dev.ascii.engine'
+ compileSdk 35
+ defaultConfig {
+  minSdk 26
+  targetSdk 35
+  versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+  versionName '0.1'
+ }
+}
+dependencies { implementation 'org.luaj:luaj-jse:3.0.1' }
