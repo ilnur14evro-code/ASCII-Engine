@@ -1,213 +1,707 @@
 package dev.ascii.engine;
+
 import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.net.Uri;
 import android.os.*;
+import android.text.*;
 import android.view.*;
 import android.widget.*;
-import android.graphics.*;
-import android.content.*;
 import java.io.*;
 import java.nio.file.*;
-import org.luaj.vm2.*;
-import org.luaj.vm2.lib.*;
-import org.luaj.vm2.compiler.LuaC;
+import java.security.*;
+import java.security.spec.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
 
 public class Main extends Activity {
- LinearLayout list;
- File project;
- EditText code;
- Stage stage;
- int cols=96,limit=30;
- String digest(String s)throws Exception{
-  byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
-  return String.format(java.util.Locale.ROOT,"%064x",new java.math.BigInteger(1,hash));
- }
- String applyPatch(String src,String patch)throws Exception{
-  if(!patch.startsWith("ASCII-PATCH/1\n"))return patch;
-  org.json.JSONObject p=new org.json.JSONObject(patch.substring(14));
-  if(!project.getName().equals(p.getString("file"))||!digest(src).equals(p.getString("base")))
-   throw new IOException("Другой проект или версия");
-  org.json.JSONArray edits=p.getJSONArray("edits");
-  if(edits.length()>256)throw new IOException("Слишком много замен");
-  for(int n=0;n<edits.length();n++){
-   org.json.JSONObject e=edits.getJSONObject(n);
-   String old=e.getString("old"); int pos=src.indexOf(old);
-   if(old.isEmpty()||pos<0||src.lastIndexOf(old)!=pos)throw new IOException("Неоднозначная замена "+n);
-   src=src.substring(0,pos)+e.getString("new")+src.substring(pos+old.length());
-   if(src.length()>131072)throw new IOException("Превышен размер проекта");
-  }
-  if(!digest(src).equals(p.getString("target")))throw new IOException("Ошибка контрольной суммы");
-  return src;
- }
- String sample="function frame(t)\n  sphere(math.sin(t)*1.5, 1, 5, 1)\n  sphere(-2, .6, 4, .6)\n  label(2, 3, 'ASCII ENGINE')\nend";
- public void onCreate(Bundle b){super.onCreate(b);cols=getPreferences(0).getInt("cols",96);limit=getPreferences(0).getInt("limit",30);home();}
- void page(String title){
-  ScrollView s=new ScrollView(this);s.setFitsSystemWindows(true);
-  list=new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);list.setPadding(32,64,32,64);
-  s.addView(list);setContentView(s);
-  TextView h=new TextView(this);h.setText(title);h.setTextSize(24);h.setTextColor(0xff83e6cf);list.addView(h);
- }
- void button(String t,Runnable r){
-  Button b=new Button(this);b.setAllCaps(false);b.setText(t);list.addView(b);
-  b.setOnClickListener(v->{try{r.run();}catch(Exception e){error(e);}});
- }
- void error(Exception e){new AlertDialog.Builder(this).setMessage(e.toString()).setPositiveButton("OK",null).show();}
- void home(){
-  stage=null;project=null;code=null;page("ASCII ENGINE   /   0.1");
-  button("GPU • Ландшафт и освещение",()->startActivity(new Intent(this,Landscape.class)));
-  button("Полигон • движение слева, обзор справа",()->play(sample));
-  button("Создать проект",()->{
-   EditText n=new EditText(this);
-   new AlertDialog.Builder(this).setTitle("Название").setView(n).setPositiveButton("Создать",(d,i)->{
-    String a=n.getText().toString().trim();
-    if(!a.matches("[а-яА-ЯёЁa-zA-Z0-9 _-]{1,48}")){error(new Exception("Недопустимое имя"));return;}
-    File f=new File(getFilesDir(),a+".lua");
-    try{Files.write(f.toPath(),sample.getBytes("UTF-8"),StandardOpenOption.CREATE_NEW);edit(f);}catch(Exception e){error(e);}
-   }).show();
-  });
-  button("Предел кадров: "+limit+" FPS",()->{limit=limit==30?60:limit==60?20:30;getPreferences(0).edit().putInt("limit",limit).apply();home();});
-  button("Сетка: "+cols+" столбцов",()->{cols=cols==96?144:cols==144?64:96;getPreferences(0).edit().putInt("cols",cols).apply();home();});
-  for(File f:getFilesDir().listFiles())if(f.getName().endsWith(".lua"))button(f.getName(),()->edit(f));
- }
- void edit(File f){
-  project=f;page(f.getName());
-  code=new EditText(this);code.setTypeface(Typeface.MONOSPACE);code.setGravity(Gravity.TOP);code.setMinLines(12);code.setTextSize(14);list.addView(code);
-  try{code.setText(new String(Files.readAllBytes(f.toPath()),"UTF-8"));}catch(Exception e){error(e);return;}
-  button("Запуск 3D • GPU",()->{
-   String src=code.getText().toString();
-   if(src.length()>131072)throw new IllegalArgumentException("Лимит 128 К");
-   startActivity(new Intent(this,Landscape.class).putExtra("script",src));
-  });
-  button("Шаблон 3D • вставить в редактор",()->new AlertDialog.Builder(this).setMessage("Заменить текст редактора?").setPositiveButton("Да",(d,i)->code.setText(Scene.EXAMPLE)).setNegativeButton("Нет",null).show());
-  button("Запуск без сохранения",()->play(code.getText().toString()));
-  button("Сохранить",()->save(code.getText().toString()));
-  button("Вернуть предыдущий текст в редактор",()->{
-   try{code.setText(new String(Files.readAllBytes(Paths.get(f+".bak")),"UTF-8"));}catch(Exception e){error(e);}
-  });
-  button("Открыть Lua / .patch вместо текста",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),1));
-  button("Экспорт",()->startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").putExtra(Intent.EXTRA_TITLE,f.getName()),2));
-  button("В библиотеку",this::onBackPressed);
- }
- void save(String s){
-  try{
-   byte[] data=s.getBytes("UTF-8");if(data.length>131072)throw new IOException("Лимит 128 КиБ");
-   java.nio.file.Path p=project.toPath(),tmp=Paths.get(project+".tmp");
-   Files.write(tmp,data);Files.copy(p,Paths.get(project+".bak"),StandardCopyOption.REPLACE_EXISTING);
-   Files.move(tmp,p,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-   Toast.makeText(this,"Сохранено",Toast.LENGTH_SHORT).show();
-  }catch(Exception e){error(e);}
- }
- protected void onActivityResult(int r,int c,Intent i){
-  if(c!=RESULT_OK||i==null||code==null)return;
-  try{
-   if(r==2){try(OutputStream o=getContentResolver().openOutputStream(i.getData(),"wt")){o.write(code.getText().toString().getBytes("UTF-8"));}return;}
-   try(InputStream in=getContentResolver().openInputStream(i.getData())){
-    ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[4096];int k;
-    while((k=in.read(b))!=-1){if(out.size()+k>131072)throw new IOException("Слишком большой файл");out.write(b,0,k);}
-    String s=applyPatch(code.getText().toString(),out.toString("UTF-8"));
-    new AlertDialog.Builder(this).setMessage("Заменить текст? Запускайте только доверенный код.").setPositiveButton("Заменить",(d,j)->code.setText(s)).setNegativeButton("Нет",null).show();
-   }
-  }catch(Exception e){error(e);}
- }
- View previous;
- void play(String s){
-  previous=(View)list.getParent();Stage v=new Stage(s);stage=v;setContentView(v);
- }
- public void onBackPressed(){
-  if(stage!=null){stage=null;setContentView(previous);previous=null;}
-  else if(project!=null)new AlertDialog.Builder(this).setMessage("Выйти без сохранения изменений?").setPositiveButton("Выйти",(d,i)->home()).setNegativeButton("Нет",null).show();
-  else finish();
- }
- class Stage extends View {
-  Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
-  LuaValue frame;
-  int budget;
-  public void onWindowFocusChanged(boolean focused){
-   super.onWindowFocusChanged(focused);
-   if(!focused){left=right=-1;dx=dy=0;}
-  }
-  float[][] balls=new float[64][4];
-  int count,w,h,left=-1,right=-1,frames,fps;
-  float x,z,yaw,pitch,ax,ay,dx,dy,lastX,lastY;
-  long start=System.nanoTime(),last=start,stamp=start;
-  char[] grid;
-  Stage(String src){
-   super(Main.this);ink.setTypeface(Typeface.MONOSPACE);ink.setColor(0xffd0ece6);
-   Globals g=new Globals();g.load(new BaseLib());g.load(new PackageLib());g.load(new MathLib());g.load(new StringLib());g.load(new TableLib());
-   for(String k:new String[]{"require","loadfile","dofile","load","print"})g.set(k,LuaValue.NIL);
-   g.load(new DebugLib(){
-    public void onInstruction(int pc, LuaValue value, int top){
-     if(--budget<0)throw new LuaError("Лимит инструкций Lua");
-     super.onInstruction(pc,value,top);
+    private EngineFiles fs; private Projects projects; private Library library; private Packages packages;
+    private Saves saves; private Patches patches; private ProjectCompiler compiler; private Mods mods;
+    private LinearLayout root,body; private ScrollView scroll; private CodeEditor editor;
+    private Path project,exportFile; private String file,screen="library",exportName;
+    private final Map<String,String> buffers=new LinkedHashMap<>();
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private Runnable pending,draftTask; private GameView game; private String gameId,returnScreen; private Path gamePath,mounted; private long played;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private PrivateKey signingKey; private String signingId;
+    private static final int OPEN_PACKAGE=10,IMPORT_RESOURCE=11,EXPORT=12,TRUST_KEY=13,SIGN_KEY=14;
+    interface Action {void run() throws Exception;}
+    interface Choice {void choose(int index)throws Exception;}
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        try{
+            fs=new EngineFiles(this);projects=new Projects(fs);library=new Library(fs);packages=new Packages(fs);
+            saves=new Saves(fs);mods=new Mods(this,fs);patches=new Patches(fs,packages,library);compiler=new ProjectCompiler(fs,projects);
+            library.recover();
+            if(b!=null && b.getString("export")!=null){exportFile=Paths.get(b.getString("export"));exportName=b.getString("exportName");}
+            show("library");
+            if(b==null)incoming(getIntent());
+        }catch(Exception e){fail(e);}
     }
-   });
-   for(String k:new String[]{"debug","package","pcall","xpcall","collectgarbage"})g.set(k,LuaValue.NIL);
-   budget=100000;
-   LuaC.install(g);
-   g.set("camera",new VarArgFunction(){public Varargs invoke(Varargs args){
-    return LuaValue.varargsOf(new LuaValue[]{valueOf(x),valueOf(z),valueOf(yaw),valueOf(pitch)});
-   }});
-   g.set("screen",new VarArgFunction(){public Varargs invoke(Varargs args){
-    return LuaValue.varargsOf(new LuaValue[]{valueOf(w),valueOf(h)});
-   }});
-   g.set("sphere",new VarArgFunction(){public Varargs invoke(Varargs a){
-    if(count<64){for(int j=0;j<4;j++)balls[count][j]=(float)a.checkdouble(j+1);count++;}return NONE;
-   }});
-   g.set("label",new ThreeArgFunction(){public LuaValue call(LuaValue a,LuaValue b,LuaValue c){
-    int u=a.checkint(),v=b.checkint();String s=c.checkjstring();
-    if(grid!=null&&v>=0&&v<h&&u>=0&&u<w)s.getChars(0,Math.min(w-u,s.length()),grid,v*w+u);return NIL;
-   }});
-   g.load(src,"main").call();frame=g.get("frame").checkfunction();
-  }
-  public boolean onTouchEvent(MotionEvent e){
-   int a=e.getActionMasked(),i=e.getActionIndex(),id=e.getPointerId(i);
-   float u=e.getX(i),v=e.getY(i);
-   if(a==0||a==5){if(u<getWidth()/2){left=id;ax=u;ay=v;}else{right=id;lastX=u;lastY=v;}}
-   if(a==2)for(int j=0;j<e.getPointerCount();j++){
-    int p=e.getPointerId(j);u=e.getX(j);v=e.getY(j);
-    if(p==left){dx=Math.max(-1,Math.min(1,(u-ax)/160));dy=Math.max(-1,Math.min(1,(ay-v)/160));}
-    if(p==right){yaw+=(u-lastX)*.004f;pitch=Math.max(-1,Math.min(1,pitch+(v-lastY)*.003f));lastX=u;lastY=v;}
-   }
-   if(a==1||a==6||a==3){if(id==left||a==3){left=-1;dx=dy=0;}if(id==right||a==3)right=-1;}
-   return true;
-  }
-  boolean clear(float px,float pz){
-   for(int k=0;k<count;k++){
-    float[] f=balls[k];float r=f[3]+.28f;
-    float a=px-f[0],b=pz-f[2],y=Math.max(0,Math.max(.28f-f[1],f[1]-1.55f));
-    if(a*a+b*b+y*y<r*r && a*a+b*b<(x-f[0])*(x-f[0])+(z-f[2])*(z-f[2]))return false;
-   }
-   return true;
-  }
-  protected void onDraw(Canvas c){
-   if(stage!=this)return;
-   long now=System.nanoTime();float dt=Math.min(.05f,(now-last)*1e-9f);last=now;
-   if(now-stamp>=1000000000L){fps=frames;frames=0;stamp=now;}frames++;
-   w=cols;float cell=getWidth()/(float)w;h=Math.max(1,(int)(getHeight()/(2*cell)));
-   if(grid==null||grid.length!=w*h)grid=new char[w*h];
-   java.util.Arrays.fill(grid,'\0');count=0;
-   budget=50000;try{frame.call(LuaValue.valueOf((now-start)*1e-9),LuaValue.valueOf(dt));}catch(Exception e){post(()->{if(stage==this){Main.this.onBackPressed();error(e);}});return;}
-   double s=Math.sin(yaw),q=Math.cos(yaw);
-   double step=3*dt/Math.max(1,Math.sqrt(dx*dx+dy*dy));
-   float nx=x+(float)(step*(dx*q+dy*s)),nz=z+(float)(step*(dy*q-dx*s));
-   if(clear(nx,z))x=nx;
-   if(clear(x,nz))z=nz;
-   String ramp=" .:;-~=+!*ox%#@";
-   for(int j=0;j<h;j++)for(int i=0;i<w;i++){
-    if(grid[j*w+i]!=0)continue;
-    double u=(i-w*.5)/w*1.6,v=(h*.5-j)/w*3.2+pitch;
-    double a=s+u*q,b=q-u*s,m=1+u*u+v*v,t=v<0?-1.6/v:1e6;
-    double l=v>=0?.18:.12+(((int)Math.floor(x+a*t)^(int)Math.floor(z+b*t))&1)*.25/(1+t*.1);
-    for(int k=0;k<count;k++){
-     float[] f=balls[k];double X=f[0]-x,Y=f[1]-1.6,Z=f[2]-z,r=f[3],p=X*a+Y*v+Z*b,D=p*p-m*(X*X+Y*Y+Z*Z-r*r);
-     if(D<0||r<=0)continue;
-     double d=(p-Math.sqrt(D))/m;
-     if(d>.01&&d<t){t=d;l=.24+.74*Math.max(0,((d*v-Y)*.8-(d*a-X)*.48-(d*b-Z)*.35)/r);}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);safe(()->incoming(i));}
+    private void incoming(Intent i)throws Exception{
+        if(i!=null&&Intent.ACTION_VIEW.equals(i.getAction())&&i.getData()!=null)inspect(packages.importFile(this,i.getData()));
     }
-    grid[j*w+i]=ramp.charAt(Math.min(14,(int)(l*14)));
-   }
-   c.drawColor(0xff080d11);ink.setTextSize(16);ink.setTextSize(16*cell/ink.measureText("M"));
-   for(int j=0;j<h;j++)c.drawText(grid,j*w,w,0,(j+.83f)*cell*2,ink);
-   ink.setTextSize(32);c.drawText(fps+" FPS",24,getHeight()-96,ink);postInvalidateDelayed(Math.max(0L,(1000000000L/limit-(System.nanoTime()-now))/1000000L));
-  }
- }
+    @Override protected void onSaveInstanceState(Bundle b){
+        super.onSaveInstanceState(b);if(exportFile!=null){b.putString("export",exportFile.toString());b.putString("exportName",exportName);}
+        try{flush();}catch(Exception ignored){}
+    }
+    private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
+    private void safe(Action a){try{a.run();}catch(Exception e){fail(e);}}
+    private void fail(Exception e){
+        if(isFinishing())return;
+        new AlertDialog.Builder(this).setTitle("Ошибка").setMessage(e.getMessage()==null?e.toString():e.getMessage()).setPositiveButton("ОК",null).show();
+    }
+    private void message(String title,String s){new AlertDialog.Builder(this).setTitle(title).setMessage(s).setPositiveButton("ОК",null).show();}
+    private void prompt(String title,String initial,java.util.function.Consumer<String> action){
+        EditText e=new EditText(this);e.setSingleLine(true);e.setText(initial);e.setSelection(e.length());
+        new AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton("ОК",(d,w)->action.accept(e.getText().toString().trim())).setNegativeButton("Отмена",null).show();
+    }
+    private void choose(String title,List<String> items,Choice c){
+        if(items.isEmpty()){message(title,"Список пуст");return;}
+        new AlertDialog.Builder(this).setTitle(title).setItems(items.toArray(new String[0]),(d,n)->safe(()->c.choose(n))).setNegativeButton("Отмена",null).show();
+    }
+    private void confirm(String title,String msg,Action a){
+        new AlertDialog.Builder(this).setTitle(title).setMessage(msg).setPositiveButton("Да",(d,n)->safe(a)).setNegativeButton("Отмена",null).show();
+    }
+    private void base(String title,boolean nav){
+        root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xff14161a);
+        root.setOnApplyWindowInsetsListener((v,in)->{
+            v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());return in;
+        });
+        setContentView(root);
+        TextView header=label(title,23);header.setPadding(dp(16),dp(12),dp(12),dp(8));root.addView(header);
+        if(nav){
+            HorizontalScrollView hs=new HorizontalScrollView(this);hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout row=new LinearLayout(this);hs.addView(row);root.addView(hs);
+            String[] labels={"Главная","Библиотека","Проекты","Редактор","Ресурсы","Обновления","Сохранения","Диагностика","Настройки","Справка"};
+            String[] ids={"home","library","projects","editor","resources","updates","saves","diagnostics","settings","help"};
+            for(int i=0;i<ids.length;i++){String id=ids[i];Button b=makeButton(labels[i],()->show(id));row.addView(b);}
+        }
+    }
+    private TextView label(String t,int size){TextView v=new TextView(this);v.setText(t);v.setTextSize(size);v.setTextColor(0xffe1e4e9);return v;}
+    private Button makeButton(String t,Action a){
+        Button b=new Button(this);b.setText(t);b.setAllCaps(false);b.setTextColor(0xffe1e4e9);
+        b.setOnClickListener(v->safe(a));return b;
+    }
+    private void content(){
+        scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(12),dp(8),dp(12),dp(20));scroll.addView(body);
+    }
+    private void button(String t,Action a){body.addView(makeButton(t,a));}
+    private void line(String t){TextView v=label(t,15);v.setPadding(dp(8),dp(8),dp(8),dp(8));body.addView(v);}
+    private void show(String dest){
+        safe(()->{
+            flush();editor=null;
+            screen=dest;base("ASCII ENGINE",true);content();
+            switch(dest){
+                case "home":line("ASCII Engine · автономная среда разработки");button("Открыть библиотеку",()->show("library"));button("Создать проект",this::newProject);break;
+                case "library":libraryPage();break;
+                case "projects":projectPage();break;
+                case "editor":if(project==null){line("Выберите проект");button("Проекты",()->show("projects"));}else editorPage();break;
+                case "resources":resourcesPage();break;
+                case "updates":button("Открыть пакет или обновление",()->openDocument(OPEN_PACKAGE,"*/*"));button("Создать обновление",this::buildPatch);break;
+                case "saves":savesPage();break;
+                case "diagnostics":diagnostics();break;
+                case "settings":settings();break;
+                case "help":help();break;
+            }
+        });
+    }
+    private void libraryPage()throws Exception{
+        button("Установить пакет",()->openDocument(OPEN_PACKAGE,"*/*"));
+        SharedPreferences p=getPreferences(0);String query=p.getString("query","");boolean grid=p.getBoolean("grid",false);
+        button("Поиск"+(query.isEmpty()?"":" · "+query),()->prompt("Поиск",query,s->{p.edit().putString("query",s).apply();show("library");}));
+        button(grid?"Показать списком":"Показать сеткой",()->{p.edit().putBoolean("grid",!grid).apply();show("library");});
+        String[] sorts={"Название","Последний запуск","Избранное","Дата установки"};
+        button("Сортировка",()->choose("Сортировка",Arrays.asList(sorts),n->{p.edit().putInt("sort",n).apply();show("library");}));
+        List<ProjectManifest> games=library.list();int sort=p.getInt("sort",0);
+        games.sort((a,b)->{
+            try{
+                JSONObject x=library.stats(a.id),y=library.stats(b.id);
+                if(sort==1)return Long.compare(y.optLong("lastPlayed"),x.optLong("lastPlayed"));
+                if(sort==2){int c=Boolean.compare(y.optBoolean("favorite"),x.optBoolean("favorite"));if(c!=0)return c;}
+                if(sort==3)return Long.compare(y.optLong("installed"),x.optLong("installed"));
+            }catch(IOException ignored){}
+            return a.title.compareToIgnoreCase(b.title);
+        });
+        LinearLayout row=null;int count=0;
+        for(ProjectManifest m:games){
+            if(!m.title.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))continue;
+            JSONObject stats=library.stats(m.id);
+            String title=(stats.optBoolean("favorite")?"★ ":"")+m.title+" · "+m.version;
+            Button b=makeButton(title,()->gameDetails(m));
+            if(grid){
+                if(count++%2==0){row=new LinearLayout(this);body.addView(row);}
+                row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+            }else body.addView(b);
+        }
+        if(games.isEmpty())line("Библиотека пуста. Установите .agame или соберите проект.");
+    }
+    private void gameDetails(ProjectManifest m)throws Exception{
+        JSONObject s=library.stats(m.id);
+        String[] actions={"Запустить","Продолжить","Избранное","Сохранения","Создать рабочую копию","Удалить","Управление","Восстановить версию","Информация","Модификации","Настройки игры"};
+        new AlertDialog.Builder(this).setTitle(m.title+" · "+m.version)
+            .setItems(actions,(d,n)->safe(()->{
+                switch(n){
+                    case 0:launch(library.path(m.id),null);break;
+                    case 1:launch(library.path(m.id),"auto");break;
+                    case 2:library.favorite(m.id,!s.optBoolean("favorite"));show("library");break;
+                    case 3:saveSlots(m.id);break;
+                    case 4:Path copy=projects.duplicate(library.path(m.id),m.title+" копия");openProject(copy);break;
+                    case 5:removeGame(m.id);break;
+                    case 6:controls(m.id);break;
+                    case 7:restoreGame(m.id);break;
+                    case 9:modsPage(m.id);break;
+                    case 10:gameSettings(m.id);break;
+                    case 8:message(m.title,m.description+"\n"+m.author+" · "+m.version+
+                        "\nРазмер: "+EngineFiles.size(library.path(m.id))/1024+" КиБ\nВремя: "+s.optLong("playMs")/60000+" мин");break;
+                }
+            })).setNegativeButton("Закрыть",null).show();
+    }
+    private void removeGame(String id){
+        new AlertDialog.Builder(this).setTitle("Удалить игру?").setItems(new String[]{"Оставить сохранения","Удалить вместе с сохранениями"},
+            (d,n)->safe(()->{library.remove(id,n==0);show("library");})).setNegativeButton("Отмена",null).show();
+    }
+    private void launch(Path p,String slot)throws Exception{
+        flush();ProjectManifest m=ProjectManifest.read(p);
+        String dataId=p.toAbsolutePath().startsWith(fs.dir("projects"))?"dev-"+m.id:m.id;
+        Path runtime=p;
+        if(!dataId.startsWith("dev-"))runtime=mods.mount(p,m.id);
+        mounted=runtime.equals(p)?null:runtime.getParent();
+        try{game=new GameView(this,runtime,saves,dataId,slot,e->{stopGame();fail(e);});}
+        catch(Exception e){if(mounted!=null){EngineFiles.delete(mounted);mounted=null;}throw e;}
+        gameId=dataId;gamePath=p;returnScreen=screen;played=SystemClock.elapsedRealtime();
+        FrameLayout f=new FrameLayout(this);f.setBackgroundColor(0xff000000);f.addView(game);
+        Button exit=makeButton("Меню",this::gameMenu);exit.setAlpha(.65f);
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);f.addView(exit,lp);
+        setContentView(f);game.requestFocus();
+    }
+    private void gameMenu(){
+        if(game==null)return;game.pause(true);
+        new AlertDialog.Builder(this).setTitle(game.profile()).setItems(new String[]{"Продолжить","Экспорт кадра","Перезапуск","Выйти","Перезагрузить Lua"},(d,n)->safe(()->{
+            if(n==0)game.pause(false);
+            if(n==1){Path out=EngineFiles.resolve(fs.dir("exports"),"frame.txt");EngineFiles.text(out,game.frame());export(out,"frame.txt");game.pause(false);}
+            if(n==2){Path p=gamePath;stopGame();launch(p,null);}
+            if(n==3)stopGame();
+            if(n==4){flush();game.reload();game.pause(false);}
+        })).setOnCancelListener(d->game.pause(false)).show();
+    }
+    private void stopGame(){
+        if(game==null)return;game.close();game=null;
+        if(gameId!=null&&!gameId.startsWith("dev-"))safe(()->library.launched(gameId,SystemClock.elapsedRealtime()-played));
+        if(mounted!=null){try{EngineFiles.delete(mounted);}catch(IOException ignored){}mounted=null;}
+        gameId=null;show(returnScreen==null?"library":returnScreen);
+    }
+    @Override protected void onPause(){if(game!=null){game.checkpoint();game.pause(true);}try{flush();}catch(Exception ignored){}super.onPause();}
+    @Override protected void onResume(){super.onResume();if(game!=null)game.pause(false);}
+    @Override protected void onDestroy(){if(game!=null)game.close();worker.shutdown();handler.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override public boolean dispatchKeyEvent(KeyEvent e){
+        if(game!=null && e.getKeyCode()!=KeyEvent.KEYCODE_BACK){game.key(e.getKeyCode(),e.getAction()!=KeyEvent.ACTION_UP);return true;}
+        return super.dispatchKeyEvent(e);
+    }
+    @Override public void onBackPressed(){if(game!=null){gameMenu();return;}if(!screen.equals("library"))show("library");else super.onBackPressed();}
+    private void newProject(){
+        prompt("Название проекта","",name->safe(()->{
+            new AlertDialog.Builder(this).setTitle("Шаблон").setItems(new String[]{"Пустой проект","Базовый цикл"},(d,n)->safe(()->openProject(projects.create(name,n==1)))).show();
+        }));
+    }
+    private void openProject(Path p)throws Exception{
+        flush();editor=null;project=p;file=ProjectManifest.read(p).entry;buffers.clear();show("editor");
+        Path draft=draftPath(file);
+        if(Files.exists(draft)){
+            String recovered=EngineFiles.read(draft);
+            if(!recovered.equals(EngineFiles.read(EngineFiles.resolve(project,file))))
+                confirm("Восстановить изменения?",file,()->{editor.replaceAll(recovered);flush();});
+        }
+    }
+    private void projectPage()throws Exception{
+        button("Новый проект",this::newProject);
+        button("Импорт проекта",()->openDocument(OPEN_PACKAGE,"*/*"));
+        List<Path> list=projects.list();list.sort((a,b)->{
+            try{return ProjectManifest.read(a).title.compareToIgnoreCase(ProjectManifest.read(b).title);}catch(IOException e){return 0;}
+        });
+        for(Path p:list){
+            ProjectManifest m=ProjectManifest.read(p);
+            button(m.title+" · "+m.version,()->projectActions(p,m));
+        }
+    }
+    private void projectActions(Path p,ProjectManifest m){
+        new AlertDialog.Builder(this).setTitle(m.title).setItems(new String[]{"Редактировать","Метаданные","Дублировать","Снимок версии","Экспорт проекта","Собрать игру","Удалить"},
+            (d,n)->safe(()->{
+                switch(n){
+                    case 0:openProject(p);break;
+                    case 1:metadata(p,m);break;
+                    case 2:prompt("Название копии",m.title+" копия",s->safe(()->openProject(projects.duplicate(p,s))));break;
+                    case 3:projects.checkpoint(p);Toast.makeText(this,"Снимок сохранён",0).show();break;
+                    case 4:packExport(p,"aproject");break;
+                    case 5:buildGame(p);break;
+                    case 6:confirm("Удалить проект?",m.title,()->{projects.remove(p);if(p.equals(project)){project=null;buffers.clear();}show("projects");});break;
+                }
+            })).setNegativeButton("Закрыть",null).show();
+    }
+    private void metadata(Path p,ProjectManifest m){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        EditText title=field(form,"Название",m.title),author=field(form,"Автор",m.author),
+            version=field(form,"Версия",m.version),desc=field(form,"Описание",m.description);
+        new AlertDialog.Builder(this).setTitle("Метаданные").setView(form).setPositiveButton("Сохранить",(d,n)->safe(()->{
+            m.title=EngineFiles.name(title.getText().toString());m.author=author.getText().toString();m.version=version.getText().toString();m.description=desc.getText().toString();
+            projects.saveMetadata(p,m);show("projects");
+        })).setNegativeButton("Отмена",null).show();
+    }
+    private EditText field(LinearLayout parent,String hint,String value){
+        EditText e=new EditText(this);e.setHint(hint);e.setText(value);parent.addView(e);return e;
+    }
+    private Path draftPath(String name)throws IOException{
+        return EngineFiles.resolve(fs.dir("cache"),"drafts/"+ProjectManifest.read(project).id+"/"+name);
+    }
+    private void flush()throws IOException{
+        if(draftTask!=null){handler.removeCallbacks(draftTask);draftTask=null;}
+        if(pending!=null){handler.removeCallbacks(pending);pending=null;}
+        if(editor!=null&&project!=null&&file!=null)buffers.put(file,editor.getText().toString());
+        if(project==null)return;
+        for(Map.Entry<String,String> b:buffers.entrySet()){
+            Path p=EngineFiles.resolve(project,b.getKey());
+            if(!Files.exists(p)||!EngineFiles.read(p).equals(b.getValue()))projects.saveFile(project,b.getKey(),b.getValue());
+            Files.deleteIfExists(draftPath(b.getKey()));
+        }
+    }
+    private void editorPage()throws Exception{
+        TextView heading=label(ProjectManifest.read(project).title+" · "+file,16);
+        heading.setPadding(dp(12),dp(4),dp(12),dp(4));root.addView(heading);
+        HorizontalScrollView bar=new HorizontalScrollView(this);LinearLayout row=new LinearLayout(this);bar.addView(row);root.addView(bar);
+        row.addView(makeButton("Файлы",this::fileTree));
+        row.addView(makeButton("Сохранить",this::flush));
+        row.addView(makeButton("Проверить",this::checkProject));
+        row.addView(makeButton("Запуск",()->{flush();checkOrThrow(project);launch(project,null);}));
+        row.addView(makeButton("Сборка",()->{flush();buildGame(project);}));
+        row.addView(makeButton("Консоль",this::console));
+        row.addView(makeButton("Управление",()->controls("dev-"+ProjectManifest.read(project).id)));
+        row.addView(makeButton("Сцена",this::sceneEditor));
+        row.addView(makeButton("Поиск",this::search));
+        row.addView(makeButton("Заменить",this::replace));
+        row.addView(makeButton("Поиск в проекте",this::projectSearch));
+        row.addView(makeButton("Undo",()->editor.undo()));row.addView(makeButton("Redo",()->editor.redo()));
+        row.addView(makeButton("Строка",()->prompt("Номер строки","1",s->safe(()->editor.line(Integer.parseInt(s))))));
+        row.addView(makeButton("API",this::completion));
+        for(String s:Arrays.asList("(","[","{","'",":",".","=","\t"))row.addView(makeButton(s,()->editor.insert(s.equals("\t")?"  ":s)));
+        scroll.setVisibility(View.GONE);
+        editor=new CodeEditor(this);editor.setTextSize(getPreferences(0).getInt("font",15));root.addView(editor,new LinearLayout.LayoutParams(-1,0,1));
+        String text=buffers.get(file);if(text==null)text=EngineFiles.read(EngineFiles.resolve(project,file));
+        editor.replaceAll(text);editor.changed=()->{
+            if(pending!=null)handler.removeCallbacks(pending);
+            if(draftTask!=null)handler.removeCallbacks(draftTask);
+            draftTask=()->safe(()->{if(editor!=null&&project!=null)EngineFiles.text(draftPath(file),editor.getText().toString());});
+            handler.postDelayed(draftTask,120);
+            pending=()->safe(this::flush);handler.postDelayed(pending,900);
+        };
+        editor.requestFocus();
+    }
+    private void fileTree()throws Exception{
+        flush();List<String> files=projects.files(project);List<String> options=new ArrayList<>(Arrays.asList("+ Файл","+ Каталог","Импорт ресурса","Снимок версии","История файла"));
+        options.addAll(files);
+        choose("Файлы проекта",options,n->{
+            if(n==0){prompt("Относительный путь","scripts/module.lua",s->safe(()->{
+                Path p=EngineFiles.resolve(project,s);if(Files.exists(p))throw new IOException("Файл существует");
+                EngineFiles.text(p,"");selectFile(s);
+            }));}
+            else if(n==1)prompt("Каталог","scripts",s->safe(()->{Files.createDirectories(EngineFiles.resolve(project,s));fileTree();}));
+            else if(n==2)openDocument(IMPORT_RESOURCE,"*/*");
+            else if(n==3){projects.checkpoint(project);Toast.makeText(this,"Снимок сохранён",0).show();}
+            else if(n==4)fileHistory();
+            else selectFile(files.get(n-5));
+        });
+    }
+    private void fileHistory()throws Exception{
+        List<Path> paths=new ArrayList<>();List<String> names=new ArrayList<>();
+        String id=ProjectManifest.read(project).id;
+        Path base=EngineFiles.resolve(fs.dir("backups"),"project-"+id);
+        if(Files.isDirectory(base))try(DirectoryStream<Path> ds=Files.newDirectoryStream(base)){
+            for(Path p:ds)try{
+                String rel=EngineFiles.read(p.resolve("path.txt"));
+                if(rel.equals(file)){paths.add(p.resolve("content"));names.add(p.getFileName().toString());}
+            }catch(IOException ignored){}
+        }
+        choose("История · "+file,names,n->confirm("Восстановить файл?",file,()->{
+            editor.replaceAll(EngineFiles.read(paths.get(n)));flush();
+        }));
+    }
+    private void selectFile(String name)throws Exception{
+        flush();Path p=EngineFiles.resolve(project,name);
+        if(!Files.isRegularFile(p))throw new IOException("Файл отсутствует");
+        if(!name.matches("(?i).*\\.(lua|json|txt|vert|frag|glsl|md|csv|xml)$")){preview(p);return;}
+        editor=null;file=name;show("editor");
+    }
+    private void preview(Path p)throws Exception{
+        String n=p.getFileName().toString().toLowerCase(Locale.ROOT);
+        if(n.matches(".*\\.(png|jpg|jpeg|webp)$")){
+            BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;BitmapFactory.decodeFile(p.toString(),opt);
+            opt.inSampleSize=Math.max(1,Math.max(opt.outWidth,opt.outHeight)/1024);opt.inJustDecodeBounds=false;
+            ImageView image=new ImageView(this);image.setImageBitmap(BitmapFactory.decodeFile(p.toString(),opt));
+            new AlertDialog.Builder(this).setTitle(n).setView(image).setPositiveButton("ОК",null).show();
+        }else if(n.matches(".*\\.(mp3|ogg|wav|m4a)$")){
+            android.media.MediaPlayer player=new android.media.MediaPlayer();
+            try{player.setDataSource(p.toString());player.prepare();player.start();
+                new AlertDialog.Builder(this).setTitle(n).setPositiveButton("Стоп",(d,i)->player.release())
+                    .setOnCancelListener(d->player.release()).show();
+            }catch(Exception e){player.release();throw e;}
+        }else message(n,Files.size(p)+" байт");
+    }
+    private void search(){
+        prompt("Поиск в редакторе","",q->editor.find(q,false,""));
+        // Project search is available from the console command search.
+    }
+    private void replace(){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        EditText from=field(form,"Найти",""),to=field(form,"Заменить на","");
+        new AlertDialog.Builder(this).setTitle("Заменить все").setView(form).setPositiveButton("Заменить",(d,n)->
+            editor.find(from.getText().toString(),true,to.getText().toString())).setNegativeButton("Отмена",null).show();
+    }
+    private void projectSearch(){
+        prompt("Поиск в проекте","",q->safe(()->{
+            flush();if(q.isEmpty())return;List<String> names=new ArrayList<>(),labels=new ArrayList<>();List<Integer> lines=new ArrayList<>();
+            for(String n:projects.files(project))if(n.endsWith(".lua")){
+                String[] text=EngineFiles.read(EngineFiles.resolve(project,n)).split("\n",-1);
+                for(int i=0;i<text.length&&names.size()<500;i++)if(text[i].contains(q)){names.add(n);lines.add(i+1);labels.add(n+":"+(i+1)+" "+text[i]);}
+            }
+            choose("Результаты",labels,n->{selectFile(names.get(n));editor.line(lines.get(n));});
+        }));
+    }
+    private void completion(){
+        List<String> api=Arrays.asList("ascii.text","ascii.put","ascii.line","ascii.get","ascii.gradient","engine.size",
+            "camera.set","camera.fov","entity.sphere","entity.position","entity.remove","scene.clear","physics.body",
+            "physics.velocity","physics.raycast","physics.gravity","world.height","world.noise","input.touches",
+            "input.sensor","input.vibrate","storage.save","storage.load","resources.read","audio.play","audio.stop","audio.volume","time.now","debug.log");
+        choose("API",api,n->editor.insert(api.get(n)));
+    }
+    private void checkOrThrow(Path p)throws Exception{
+        ProjectCompiler.Result r=compiler.check(p);if(!r.ok())throw new IOException(android.text.TextUtils.join("\n",r.errors));
+    }
+    private void checkProject()throws Exception{
+        flush();ProjectCompiler.Result r=compiler.check(project);
+        if(r.ok()){message("Проверка","Ошибок нет. Скомпилировано "+r.compiled+", из кэша "+r.cached);return;}
+        choose("Ошибки",r.errors,n->{
+            String err=r.errors.get(n);for(String f:projects.files(project))if(err.startsWith(f+":")){selectFile(f);break;}
+        });
+    }
+    private void console(){
+        LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        TextView output=label("help — команды и Lua",14);form.addView(output);
+        EditText cmd=field(form,"Команда или Lua","");cmd.setSingleLine(true);
+        final ConsoleSession session;
+        try{session=new ConsoleSession(project);}catch(IOException e){fail(e);return;}
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Консоль").setView(form).setPositiveButton("Выполнить",null)
+            .setNegativeButton("Закрыть",null).create();
+        d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{
+            try{flush();String s=cmd.getText().toString().trim();if(s.equals("clear"))output.setText("");
+                else {String result=command(s,session);output.append("\n> "+s+"\n"+result);}cmd.setText("");}
+            catch(Exception e){output.append("\n"+e.getMessage());}
+        }));d.show();
+    }
+    private final class ConsoleSession {
+        Path cwd;final Path base;final LuaRuntime lua;
+        ConsoleSession(Path base)throws IOException{this.base=base;cwd=base;lua=new LuaRuntime(base);}
+        Path path(String s)throws IOException{
+            Path candidate=cwd.resolve(s).normalize();
+            if(!candidate.startsWith(base))throw new IOException("Выход за пределы проекта");
+            if(candidate.equals(base))return base;
+            return EngineFiles.resolve(base,base.relativize(candidate).toString());
+        }
+    }
+    private String command(String input,ConsoleSession session)throws Exception{
+        String[] parts=input.split("\\s+",2);String arg=parts.length>1?parts[1]:"";
+        switch(parts[0]){
+            case "help":return "clear ls cd mkdir new open edit save run stop compile build check debug package patch export search replace";
+            case "clear":return "";
+            case "ls":{
+                List<String> names=new ArrayList<>();try(DirectoryStream<Path> ds=Files.newDirectoryStream(session.cwd)){
+                    for(Path p:ds)names.add(p.getFileName().toString()+(Files.isDirectory(p)?"/":""));
+                }return android.text.TextUtils.join("\n",names);
+            }
+            case "mkdir":Files.createDirectories(session.path(arg));return "Создано";
+            case "new":{Path p=session.path(arg);if(Files.exists(p))throw new IOException("Файл существует");EngineFiles.text(p,"");return "Создано";}
+            case "open":case "edit":selectFile(session.base.relativize(session.path(arg)).toString());return "Открыто";
+            case "cd":{Path p=arg.isEmpty()?session.base:session.path(arg);if(!Files.isDirectory(p))throw new IOException("Каталог отсутствует");session.cwd=p;return session.base.relativize(p).toString();}
+            case "save":flush();return "Сохранено";
+            case "compile":case "check":case "debug":checkOrThrow(project);return "Ошибок нет";
+            case "run":checkOrThrow(project);handler.post(()->safe(()->launch(project,null)));return "Запуск";
+            case "stop":if(game!=null)stopGame();return "Остановлено";
+            case "build":case "package":handler.post(()->safe(()->buildGame(project)));return "Сборка";
+            case "patch":handler.post(this::buildPatch);return "Выбор версий";
+            case "export":handler.post(()->safe(()->packExport(project,"aproject")));return "Экспорт";
+            case "search":handler.post(this::projectSearch);return "";
+            case "replace":handler.post(this::replace);return "";
+            default:return session.lua.evaluate(input);
+        }
+    }
+    private void resourcesPage()throws Exception{
+        button("Выбрать проект",()->chooseProject(p->{flush();editor=null;buffers.clear();project=p;file=ProjectManifest.read(p).entry;show("resources");}));
+        if(project==null){line("Выберите проект для просмотра ресурсов");return;}
+        button("Импорт ресурса",()->openDocument(IMPORT_RESOURCE,"*/*"));
+        for(String n:projects.files(project))button(n,()->preview(EngineFiles.resolve(project,n)));
+    }
+    interface PathChoice {void accept(Path p)throws Exception;}
+    private void chooseProject(PathChoice c)throws Exception{
+        List<Path> paths=projects.list();List<String> names=new ArrayList<>();
+        for(Path p:paths)names.add(ProjectManifest.read(p).title);
+        choose("Проекты",names,n->c.accept(paths.get(n)));
+    }
+    private void buildGame(Path p)throws Exception{
+        flush();ProjectManifest m=ProjectManifest.read(p);Path out=EngineFiles.resolve(fs.dir("exports"),UUID.randomUUID()+".agame");
+        background("Сборка",()->compiler.build(p,out,packages),()->export(out,m.title+".agame"));
+    }
+    private void packExport(Path p,String type)throws Exception{
+        flush();ProjectManifest m=ProjectManifest.read(p);Path out=EngineFiles.resolve(fs.dir("exports"),UUID.randomUUID()+"."+type);
+        background("Упаковка",()->packages.pack(p,out,type,m.id,m.version,null),()->export(out,m.title+"."+type));
+    }
+    private void background(String title,Action task,Action done){
+        ProgressDialog dlg=new ProgressDialog(this);dlg.setMessage(title);dlg.setCancelable(false);dlg.show();
+        worker.execute(()->{
+            try{task.run();runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){dlg.dismiss();safe(done);}});}
+            catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){dlg.dismiss();fail(e);}});}
+        });
+    }
+    private void openDocument(int request,String type){
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(type).addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(i,request);
+    }
+    private void export(Path p,String name){
+        exportFile=p;exportName=name;
+        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
+            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,name),EXPORT);
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(result!=RESULT_OK||data==null||data.getData()==null){if(request==EXPORT){exportFile=null;exportName=null;}return;}
+        Uri uri=data.getData();safe(()->{
+            if(request==EXPORT&&exportFile!=null){EngineFiles.exportUri(this,uri,exportFile);exportFile=null;exportName=null;return;}
+            if(request==OPEN_PACKAGE){inspect(packages.importFile(this,uri));return;}
+            if(request==IMPORT_RESOURCE&&project!=null){
+                String name=displayName(uri);String relative="resources/"+name;
+                Path dest=EngineFiles.resolve(project,relative);
+                if(Files.exists(dest))throw new IOException("Ресурс уже существует");
+                EngineFiles.importUri(this,uri,dest,Packages.MAX_FILE);show("resources");return;
+            }
+            if(request==TRUST_KEY||request==SIGN_KEY){
+                Path tmp=Files.createTempFile(fs.dir("temporary"),"key-",".der");
+                try{
+                    EngineFiles.importUri(this,uri,tmp,65536);byte[] bytes=Files.readAllBytes(tmp);
+                    if(request==TRUST_KEY){
+                        KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(bytes));
+                        prompt("ID доверенного ключа","",s->safe(()->{
+                            String id=ProjectManifest.validId(s);confirm("Доверять ключу?",id,()->{
+                                EngineFiles.write(EngineFiles.resolve(fs.dir("settings"),"trusted-keys/"+id+".der"),bytes);
+                            });
+                        }));
+                    }else{
+                        signingKey=KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(bytes));
+                        prompt("ID ключа подписи",signingId==null?"":signingId,s->safe(()->{signingId=ProjectManifest.validId(s);}));
+                    }
+                }finally{Files.deleteIfExists(tmp);}
+            }
+        });
+    }
+    private String displayName(Uri uri)throws IOException{
+        try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(c!=null&&c.moveToFirst()){String n=c.getString(0);if(n!=null&&!n.contains("/")&&!n.contains("\\")&&!n.equals(".."))return n;}
+        }throw new IOException("Имя файла недоступно");
+    }
+    private void inspect(Path archive)throws Exception{
+        Path tmp=Files.createTempDirectory(fs.dir("temporary"),"inspect-");
+        final Packages.Info[] result=new Packages.Info[1];
+        background("Проверка пакета",()->{
+            try{result[0]=packages.unpack(archive,tmp.resolve("content"),false);}
+            catch(Exception e){EngineFiles.delete(tmp);throw e;}
+        },()->{
+            Packages.Info info=result[0];
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(info.type+" · "+info.id)
+                .setMessage("Версия "+info.version+"\n"+info.bytes/1024+" КиБ\n"+
+                    (info.authenticated?"Подпись проверена":"Без подтверждённой подписи"))
+                .setPositiveButton("Установить",(d,n)->safe(()->{
+                    switch(info.type){
+                        case "agame":{
+                            Path existing=EngineFiles.resolve(fs.dir("games"),info.id);
+                            if(Files.exists(existing)){
+                                confirm("Заменить игру?","Сохранения останутся.",()->{library.install(info.contents,true);show("library");launch(library.path(info.id),null);});
+                            }else{library.install(info.contents,false);show("library");
+                                confirm("Установлено","Запустить игру?",()->launch(library.path(info.id),null));}
+                            break;
+                        }
+                        case "apatch":patches.apply(info);show("library");break;
+                        case "aproject":{
+                            ProjectManifest m=ProjectManifest.read(info.contents);
+                            Path p=EngineFiles.resolve(fs.dir("projects"),m.id);
+                            if(Files.exists(p)){openProject(projects.duplicate(info.contents,m.title+" копия"));}
+                            else{EngineFiles.copy(info.contents,p);openProject(p);}break;
+                        }
+                        case "asave":saves.importSave(info.contents,info.id);show("saves");break;
+                        case "amod":mods.install(info.contents,info.id);show("library");break;
+                        case "apack":{
+                            Path dest=EngineFiles.resolve(fs.dir("resources"),info.id);
+                            if(Files.exists(dest))throw new IOException("Такой пакет уже установлен");
+                            EngineFiles.copy(info.contents,dest);show("resources");break;
+                        }
+                    }
+                })).setNegativeButton("Отмена",null).create();
+            // The confirmation may open a second dialog for replacement. Keep its input until it closes.
+            dialog.setOnDismissListener(d->handler.postDelayed(()->{try{EngineFiles.delete(tmp);}catch(IOException ignored){}},120000));
+            dialog.show();
+        });
+    }
+    private void buildPatch(){
+        safe(()->{
+            flush();
+            if(signingKey==null||signingId==null){
+                new AlertDialog.Builder(this).setTitle("Подпись обновления").setMessage("Выберите RSA PKCS#8 DER ключ и его ID.")
+                    .setPositiveButton("Выбрать",(d,n)->openDocument(SIGN_KEY,"*/*")).setNegativeButton("Отмена",null).show();return;
+            }
+            List<Path> paths=new ArrayList<>(projects.list());
+            for(ProjectManifest m:library.list())paths.add(library.path(m.id));
+            try(DirectoryStream<Path> ds=Files.newDirectoryStream(fs.dir("backups"))){
+                for(Path p:ds)try{ProjectManifest.read(p);paths.add(p);}catch(IOException ignored){}
+            }
+            List<String> names=new ArrayList<>();
+            for(Path p:paths){ProjectManifest m=ProjectManifest.read(p);names.add(m.title+" · "+m.version+" · "+p.getFileName());}
+            choose("Исходная версия",names,a->choose("Целевая версия",names,b->{
+                Path out=EngineFiles.resolve(fs.dir("exports"),UUID.randomUUID()+".apatch");
+                background("Сборка обновления",()->patches.build(paths.get(a),paths.get(b),out,signingKey,signingId),
+                    ()->export(out,"update.apatch"));
+            }));
+        });
+    }
+    private void modsPage(String id)throws Exception{
+        List<String> names=mods.list(id);boolean[] enabled=new boolean[names.size()];
+        for(int i=0;i<names.size();i++)enabled[i]=mods.enabled(id,names.get(i));
+        if(names.isEmpty()){message("Модификации","Установите пакет .amod");return;}
+        new AlertDialog.Builder(this).setTitle("Модификации").setMultiChoiceItems(names.toArray(new String[0]),enabled,
+            (d,n,checked)->mods.enable(id,names.get(n),checked)).setPositiveButton("Готово",null).show();
+    }
+    private void gameSettings(String id){
+        SharedPreferences p=getSharedPreferences("game-"+id,0);LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        EditText grid=field(form,"Ширина сетки 32–240",""+p.getInt("gridWidth",getPreferences(0).getInt("gridWidth",100)));
+        CheckBox fps=new CheckBox(this);fps.setText("Экономичный режим · 30 FPS");fps.setChecked(p.getInt("fps",60)==30);form.addView(fps);
+        new AlertDialog.Builder(this).setTitle("Настройки игры").setView(form).setPositiveButton("Сохранить",(d,n)->safe(()->{
+            int w=Integer.parseInt(grid.getText().toString());if(w<32||w>240)throw new IOException("Диапазон 32–240");
+            p.edit().putInt("gridWidth",w).putInt("fps",fps.isChecked()?30:60).apply();
+        })).setNeutralButton("Сброс",(d,n)->p.edit().clear().apply()).setNegativeButton("Отмена",null).show();
+    }
+    private void sceneEditor()throws Exception{
+        flush();Path scene=EngineFiles.resolve(project,"scenes/main.scene.json");
+        SceneDocument doc=SceneDocument.read(scene);SceneEditor view=new SceneEditor(this,doc);
+        LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.addView(view,new LinearLayout.LayoutParams(-1,dp(300)));
+        form.addView(makeButton("Добавить объект",()->{SceneDocument.Node n=new SceneDocument.Node();doc.nodes.add(n);view.selected=n;view.invalidate();}));
+        form.addView(makeButton("Свойства",()->{
+            SceneDocument.Node n=view.selected;if(n==null){message("Сцена","Выберите объект");return;}
+            LinearLayout fields=new LinearLayout(this);fields.setOrientation(1);
+            EditText name=field(fields,"Имя",n.name),x=field(fields,"X",""+n.x),y=field(fields,"Y",""+n.y),
+                z=field(fields,"Z",""+n.z),r=field(fields,"Радиус",""+n.r),color=field(fields,"Цвет ARGB",""+Integer.toHexString(n.color));
+            CheckBox dynamic=new CheckBox(this);dynamic.setText("Динамический");dynamic.setChecked(n.dynamic);fields.addView(dynamic);
+            new AlertDialog.Builder(this).setTitle("Свойства").setView(fields).setPositiveButton("ОК",(d,k)->safe(()->{
+                double xx=Double.parseDouble(x.getText().toString()),yy=Double.parseDouble(y.getText().toString()),
+                    zz=Double.parseDouble(z.getText().toString()),rr=Double.parseDouble(r.getText().toString());
+                int col=(int)Long.parseLong(color.getText().toString(),16);
+                if(!Double.isFinite(xx)||!Double.isFinite(yy)||!Double.isFinite(zz)||!Double.isFinite(rr)||rr<=0)throw new IOException("Неверные координаты");
+                n.name=name.getText().toString();n.x=xx;n.y=yy;n.z=zz;n.r=rr;n.color=col;n.dynamic=dynamic.isChecked();view.invalidate();
+            })).setNegativeButton("Отмена",null).setNeutralButton("Удалить",(d,k)->{doc.nodes.remove(n);view.selected=null;view.invalidate();}).show();
+        }));
+        new AlertDialog.Builder(this).setTitle("Редактор сцены · вид сверху").setView(form).setPositiveButton("Сохранить",(d,n)->safe(()->doc.save(scene)))
+            .setNegativeButton("Отмена",null).show();
+    }
+    private void restoreGame(String id)throws Exception{
+        List<Path> paths=new ArrayList<>();List<String> names=new ArrayList<>();
+        try(DirectoryStream<Path> ds=Files.newDirectoryStream(fs.dir("backups"),"game-"+id+"-*")){
+            for(Path p:ds)try{ProjectManifest m=ProjectManifest.read(p);if(m.id.equals(id)){paths.add(p);names.add(m.version+" · "+p.getFileName());}}catch(IOException ignored){}
+        }
+        choose("Предыдущая версия",names,n->confirm("Восстановить?",names.get(n),()->{library.install(paths.get(n),true);show("library");}));
+    }
+    private void controls(String id){
+        TouchControls layout=new TouchControls(this,id);layout.editing=true;
+        LinearLayout form=new LinearLayout(this);form.setOrientation(1);
+        form.addView(label("Перетаскивайте элементы. Параметры доступны в списке.",15));
+        form.addView(layout,new LinearLayout.LayoutParams(-1,dp(300)));
+        Button add=makeButton("Добавить",()->prompt("Имя элемента","move",name->
+            choose("Тип",Arrays.asList("joystick","floating","swipe","button","wheel","pedal"),n->{
+                layout.add(ProjectManifest.validId(name),Arrays.asList("joystick","floating","swipe","button","wheel","pedal").get(n));
+            })));
+        form.addView(add);
+        form.addView(makeButton("Параметры элемента",()->{
+            List<String> names=new ArrayList<>();for(TouchControls.Control c:layout.list())names.add(c.id+" · "+c.type);
+            choose("Элемент",names,n->{
+                TouchControls.Control c=layout.list().get(n);LinearLayout fields=new LinearLayout(this);fields.setOrientation(1);
+                EditText radius=field(fields,"Радиус 0.02–0.5",""+c.r),alpha=field(fields,"Прозрачность 0–1",""+c.alpha),
+                    sensitivity=field(fields,"Чувствительность 0.1–4",""+c.sensitivity);
+                new AlertDialog.Builder(this).setTitle(c.id).setView(fields).setPositiveButton("Сохранить",(d,k)->safe(()->{
+                    c.r=Math.max(.02f,Math.min(.5f,Float.parseFloat(radius.getText().toString())));
+                    c.alpha=Math.max(0,Math.min(1,Float.parseFloat(alpha.getText().toString())));
+                    c.sensitivity=Math.max(.1f,Math.min(4,Float.parseFloat(sensitivity.getText().toString())));
+                    layout.save();
+                })).setNegativeButton("Отмена",null).setNeutralButton("Удалить",(d,k)->layout.remove(c)).show();
+            });
+        }));
+        new AlertDialog.Builder(this).setTitle("Сенсорное управление").setView(form).setPositiveButton("Готово",(d,n)->layout.save()).show();
+    }
+    private void savesPage()throws Exception{
+        button("Импорт сохранения",()->openDocument(OPEN_PACKAGE,"*/*"));
+        Path base=fs.dir("saves");
+        try(DirectoryStream<Path> ds=Files.newDirectoryStream(base)){
+            for(Path p:ds)if(Files.isDirectory(p)){
+                String id=p.getFileName().toString();button(id,()->saveSlots(id));
+            }
+        }
+    }
+    private void saveSlots(String id)throws Exception{
+        List<String> slots=saves.list(id);List<String> options=new ArrayList<>(slots);options.add("Резервные копии");
+        choose("Сохранения · "+id,options,n->{
+            if(n==slots.size()){
+                List<Path> backups=saves.backups(id);List<String> names=new ArrayList<>();
+                for(Path p:backups)names.add(p.getFileName().toString());
+                choose("Резервные копии",names,k->confirm("Восстановить?",names.get(k),()->saves.restore(backups.get(k),id)));
+                return;
+            }
+            String slot=slots.get(n);
+            new AlertDialog.Builder(this).setTitle(slot).setItems(new String[]{"Проверить","Экспорт","Удалить"},(d,a)->safe(()->{
+                if(a==0)message(slot,"Целостность подтверждена. "+saves.load(id,slot).length()+" символов");
+                if(a==1){
+                    Path out=EngineFiles.resolve(fs.dir("exports"),UUID.randomUUID()+".asave");saves.export(id,slot,out,packages);export(out,slot+".asave");
+                }
+                if(a==2)confirm("Удалить сохранение?",slot,()->{saves.remove(id,slot);show("saves");});
+            })).setNegativeButton("Отмена",null).show();
+        });
+    }
+    private void diagnostics(){
+        Runtime r=Runtime.getRuntime();line("Память приложения · "+(r.totalMemory()-r.freeMemory())/1048576+" МиБ");
+        button("Журнал",()->{
+            Path dir=fs.dir("logs");List<Path> paths=new ArrayList<>();List<String> names=new ArrayList<>();
+            try(DirectoryStream<Path> ds=Files.newDirectoryStream(dir)){for(Path p:ds){paths.add(p);names.add(p.getFileName().toString());}}
+            choose("Журналы",names,n->message(names.get(n),EngineFiles.read(paths.get(n))));
+        });
+        button("Диагностическая GPU-сцена",()->startActivity(new Intent(this,Landscape.class)));
+        button("Проверить проект",()->chooseProject(p->{ProjectCompiler.Result r1=compiler.check(p);
+            message("Проверка",r1.ok()?"Ошибок нет":android.text.TextUtils.join("\n",r1.errors));}));
+    }
+    private void settings(){
+        SharedPreferences p=getPreferences(0);
+        button("Доверенные ключи · импорт DER",()->openDocument(TRUST_KEY,"*/*"));
+        button("Ключ подписи · PKCS#8 DER",()->openDocument(SIGN_KEY,"*/*"));
+        button("Убрать ключ подписи из памяти",()->{signingKey=null;signingId=null;Toast.makeText(this,"Удалён",0).show();});
+        button("Размер редактора · "+p.getInt("font",15),()->prompt("Размер шрифта",""+p.getInt("font",15),s->safe(()->{
+            int n=Integer.parseInt(s);if(n<10||n>32)throw new IOException("Диапазон 10–32");
+            p.edit().putInt("font",n).apply();show("settings");
+        })));
+        button("Частота кадров · "+p.getInt("fps",60),()->{p.edit().putInt("fps",p.getInt("fps",60)==60?30:60).apply();show("settings");});
+        button("Сетка · "+p.getInt("gridWidth",100),()->prompt("Ширина сетки",""+p.getInt("gridWidth",100),s->safe(()->{
+            int n=Integer.parseInt(s);if(n<32||n>240)throw new IOException("Диапазон 32–240");
+            p.edit().putInt("gridWidth",n).apply();show("settings");
+        })));
+    }
+    private void help(){
+        line("Создайте проект в разделе «Проекты». Точка входа задаётся в manifest.json.");
+        line("Lua: init(), update(dt), fixedUpdate(dt), draw(), touchDown(id,x,y), touchMove(id,x,y), touchUp(id,x,y), keyDown(code), keyUp(code), shutdown(). Координаты касаний от 0 до 1.");
+        line("ascii.text(x,y,text), ascii.put(x,y,char), ascii.line(x,y,x2,y2,char), ascii.get(x,y), engine.size().");
+        line("camera.set(x,y,z,yaw,pitch), entity.sphere(x,y,z,r), entity.position(id[,x,y,z]), physics.velocity(id,x,y,z), physics.raycast(x,y,z,dx,dy,dz,max).");
+        line("storage.save(slot,text), storage.load(slot), resources.read(path), audio.play(path,loop), audio.stop(path).");
+        button("Редактор",()->show("editor"));
+    }
 }

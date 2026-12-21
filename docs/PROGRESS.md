@@ -1,13 +1,10 @@
 # Progress
 
-Baseline: 2d10734. Statuses reflect this checkout only.
+Implementation pass — IMPLEMENTED, NOT TESTED. No Android build or device verification was performed.
 
-| Area | Status | Evidence / next step |
-|---|---|---|
-| Java activity, LuaJ execution, basic touch polygon | IN_PROGRESS | Present in `Main.java`; not built in this environment. |
-| Native C++ landscape and GLES diagnostic scene | IN_PROGRESS | Present; lifecycle and rendering need stabilization. |
-| True GPU character-cell renderer | NOT_STARTED | Current Canvas ray scene is not the required renderer. |
-| Project/package/library/update/save workflow | NOT_STARTED | UI has single-file Lua editing; no package pipeline. |
-| Build and device validation | BLOCKED | No Gradle executable, Android SDK/NDK, adb, wrapper, or device available. |
-
-Next: provision Gradle and Android SDK/NDK, build baseline, then implement/test small vertical slices without claiming unverified behavior.
+- App-private storage, multi-file projects, library, package import/export and installation, patch transactions and signature verification, saves and mod mounting are integrated into the Java UI.
+- Editor includes file selection, Lua highlighting, history, drafts, search, console and compilation. LuaJ runtime exposes scene, input, storage, audio, physics, terrain and ASCII drawing functions.
+- Game view uses a GPU glyph atlas presenter with a strict character grid. Scene projection, physics and terrain currently run on the CPU. The earlier native GLES landscape remains a diagnostic scene.
+- Added visual scene and touch layout editors and Python package tools.
+- Remaining work includes GPU world rasterization for general projects, full texture/material and shadow rendering, robust resource limits for Lua library operations, richer animation and input handling, and end-to-end verification.
+- Continue with static review of runtime interfaces and the remaining engine systems. Build and device testing are reserved for the owner's separate task.

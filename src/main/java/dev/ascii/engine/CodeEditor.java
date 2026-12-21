@@ -1,0 +1,77 @@
+package dev.ascii.engine;
+
+import android.content.Context;
+import android.graphics.*;
+import android.text.*;
+import android.text.style.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.util.regex.*;
+
+public final class CodeEditor extends EditText {
+    private static final Pattern TOKENS=Pattern.compile("(--[^\n]*|'(?:\\\\.|[^'\\n])*'|\"(?:\\\\.|[^\"\\n])*\"|\\b(?:and|break|do|else|elseif|end|false|for|function|if|in|local|nil|not|or|repeat|return|then|true|until|while)\\b|\\b[0-9]+(?:\\.[0-9]+)?\\b)");
+    private final ArrayDeque<String> undo=new ArrayDeque<>(),redo=new ArrayDeque<>();
+    private boolean internal; private Runnable highlight; private final Paint gutter=new Paint(Paint.ANTI_ALIAS_FLAG);
+    public CodeEditor(Context c){
+        super(c);setTypeface(Typeface.MONOSPACE);setTextSize(15);setGravity(Gravity.TOP|Gravity.START);
+        setTextColor(0xffe1e4e9);setBackgroundColor(0xff15171b);setPadding(55,12,12,12);
+        setHorizontallyScrolling(true);setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        gutter.setTypeface(Typeface.MONOSPACE);gutter.setTextSize(23);gutter.setColor(0xff78808d);
+        addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){
+                if(!internal){undo.addLast(s.toString());while(undo.size()>60)undo.removeFirst();redo.clear();}
+            }
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(Editable e){
+                if(highlight!=null)removeCallbacks(highlight);
+                highlight=()->colorize();postDelayed(highlight,220);
+                if(changed!=null&&!internal)changed.run();
+            }
+        });
+    }
+    public Runnable changed;
+    public void replaceAll(String text){
+        internal=true;setText(text);setSelection(0);undo.clear();redo.clear();internal=false;colorize();
+    }
+    private void colorize(){
+        Editable e=getText();if(e==null)return;
+        internal=true;
+        for(ForegroundColorSpan s:e.getSpans(0,e.length(),ForegroundColorSpan.class))e.removeSpan(s);
+        Matcher m=TOKENS.matcher(e.toString());
+        while(m.find()){
+            String t=m.group();int color=t.startsWith("--")?0xff768773:t.startsWith("'")||t.startsWith("\"")?0xffa4c88b:Character.isDigit(t.charAt(0))?0xffd5a477:0xffba9cde;
+            e.setSpan(new ForegroundColorSpan(color),m.start(),m.end(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }internal=false;
+    }
+    public void undo(){if(undo.isEmpty())return;redo.addLast(getText().toString());restore(undo.removeLast());}
+    public void redo(){if(redo.isEmpty())return;undo.addLast(getText().toString());restore(redo.removeLast());}
+    private void restore(String s){internal=true;setText(s);setSelection(length());internal=false;colorize();if(changed!=null)changed.run();}
+    public void insert(String s){
+        int a=Math.max(0,getSelectionStart()),b=Math.max(0,getSelectionEnd());if(a>b){int t=a;a=b;b=t;}
+        String pair=s.equals("(")?")":s.equals("[")?"]":s.equals("{")?"}":s.equals("'")?"'":s.equals("\"")?"\"":"";
+        getText().replace(a,b,s+pair);setSelection(a+s.length());
+    }
+    public void find(String q,boolean replace,String replacement){
+        if(q.isEmpty())return;
+        if(replace){String s=getText().toString();restore(s.replace(q,replacement));return;}
+        int p=getText().toString().indexOf(q,Math.max(0,getSelectionEnd()));
+        if(p<0)p=getText().toString().indexOf(q);if(p>=0)setSelection(p,p+q.length());
+    }
+    public void line(int n){Layout l=getLayout();if(l!=null&&n>0&&n<=l.getLineCount())setSelection(l.getLineStart(n-1));}
+    @Override public boolean onKeyDown(int key,KeyEvent e){
+        if(key==KeyEvent.KEYCODE_ENTER && getSelectionStart()>=0){
+            String s=getText().toString();int p=getSelectionStart(),start=s.lastIndexOf('\n',Math.max(0,p-1))+1,end=start;
+            while(end<p&&(s.charAt(end)==' '||s.charAt(end)=='\t'))end++;
+            String indent=s.substring(start,end);if(s.substring(start,p).trim().endsWith("then")||s.substring(start,p).trim().endsWith("do"))indent+="  ";
+            insert("\n"+indent);return true;
+        }return super.onKeyDown(key,e);
+    }
+    @Override protected void onDraw(Canvas c){
+        super.onDraw(c);Layout l=getLayout();if(l==null)return;
+        c.save();c.translate(getScrollX(),0);
+        int first=l.getLineForVertical(Math.max(0,getScrollY())),last=l.getLineForVertical(Math.max(0,getScrollY()+getHeight()));
+        for(int i=first;i<=last;i++)c.drawText(""+(i+1),5,getExtendedPaddingTop()+l.getLineBaseline(i),gutter);
+        c.restore();
+    }
+}
