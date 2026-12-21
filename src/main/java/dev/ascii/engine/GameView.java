@@ -16,8 +16,11 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private final World world=new World();
     private final SceneTools tools=new SceneTools();
     private final Terrain terrain=new Terrain();
+    private final TextureAtlas textures=new TextureAtlas();
+    private final Map<Integer,Integer> materials=new HashMap<>();
     private final Map<Integer,Vehicle> vehicles=new HashMap<>();
     private double rain,day=1;
+    private float[] groundCache;private int groundX,groundZ;private long groundRevision=-1;
     private final Map<Integer,SceneTools.Mesh> meshes=new HashMap<>();
     private final Map<Integer,Double> animations=new HashMap<>();
     private double sun=1, fogStart=0; private boolean ground=false; private long seed;
@@ -45,6 +48,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         surface.setFocusable(false);setFocusable(true);
         controls=new TouchControls(c,dataId);addView(controls,new android.widget.FrameLayout.LayoutParams(-1,-1));
         lua=new LuaRuntime(root);sensors=(SensorManager)c.getSystemService(Context.SENSOR_SERVICE);
+        ramp=GlyphDensity.measure();
         paint.setTypeface(Typeface.MONOSPACE);paint.setAntiAlias(false);resize();bind();
         try{lua.start(ProjectManifest.read(root).entry);lua.call("init",LuaValue.NONE);
             if(slot!=null){
@@ -166,6 +170,10 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("scene","ground",a->{ground=a.checkboolean(1);seed=a.optlong(2,0);terrain.seed(seed);return none();});
         lua.bind("scene","light",a->{sun=Math.max(0,Math.min(2,d(a,1)));return none();});
         lua.bind("scene","fog",a->{fog=Math.max(1,d(a,1));return none();});
+        lua.bind("resources","texture",a->{try{return num(textures.load(EngineFiles.resolve(root,a.checkjstring(1))));}
+            catch(IOException e){throw new LuaError(e.toString());}});
+        lua.bind("entity","texture",a->{int id=i(a,1);world.get(id);int slot=i(a,2);
+            if(slot< -1||slot>=8)throw new LuaError("Неверная текстура");materials.put(id,slot);return none();});
         lua.bind("entity","color",a->{world.get(i(a,1)).color=i(a,2);return none();});
         lua.bind("entity","parent",a->{World.Body b=world.get(i(a,1));int parent=i(a,2),p=parent;
             for(int n=0;p!=0&&n<2048;n++){if(p==b.id)throw new LuaError("Цикл иерархии");p=world.get(p).parent;}b.parent=parent;return none();});
@@ -187,13 +195,13 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("engine","size",a->LuaValue.varargsOf(new LuaValue[]{num(w),num(h)}));
         lua.bind("ascii","text",a->{text(i(a,1),i(a,2),a.checkjstring(3),0xffdddddd);return none();});
         lua.bind("ascii","put",a->{String s=a.checkjstring(3);if(!s.isEmpty())put(i(a,1),i(a,2),s.charAt(0),0xffdddddd,-1);return none();});
-        lua.bind("ascii","get",a->{int x=i(a,1),y=i(a,2);return str(x>=0&&x<w&&y>=0&&y<h?String.valueOf(cells[y*w+x]):"");});
+        lua.bind("ascii","get",a->{int x=i(a,1),y=i(a,2);return str(x>=0&&x<w&&y>=0&&y<h?String.valueOf(depth[y*w+x]<=.01?cells[y*w+x]:surface.cell(x,y)):"");});
         lua.bind("ascii","line",a->{String s=a.optjstring(5,"#");if(!s.isEmpty())line(i(a,1),i(a,2),i(a,3),i(a,4),s.charAt(0),0xffdddddd);return none();});
         lua.bind("ascii","gradient",a->{String s=a.checkjstring(1);if(s.length()<2||s.length()>128||!s.matches("[ -~]+"))throw new LuaError("Неверный градиент");ramp=s;return none();});
         lua.bind("graphics","colorMode",a->{color=a.checkboolean(1);return none();});
         lua.bind("camera","set",a->{camX=d(a,1);camY=d(a,2);camZ=d(a,3);yaw=a.optdouble(4,0);pitch=a.optdouble(5,0);return none();});
         lua.bind("camera","fov",a->{fov=Math.max(20,Math.min(120,d(a,1)));return none();});
-        lua.bind("scene","clear",a->{world.clear();meshes.clear();animations.clear();vehicles.clear();return none();});
+        lua.bind("scene","clear",a->{world.clear();meshes.clear();animations.clear();vehicles.clear();materials.clear();return none();});
         lua.bind("entity","sphere",a->{World.Body b=world.add(d(a,1),d(a,2),d(a,3),d(a,4));return num(b.id);});
         lua.bind("entity","remove",a->{world.remove(i(a,1));return none();});
         lua.bind("entity","position",a->{World.Body b=world.get(i(a,1));if(a.narg()>=4){b.x=d(a,2);b.y=d(a,3);b.z=d(a,4);}return LuaValue.varargsOf(new LuaValue[]{num(b.x),num(b.y),num(b.z)});});
@@ -245,6 +253,25 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             Files.write(p,(a.checkjstring(1)+"\n").getBytes("UTF-8"),StandardOpenOption.CREATE,StandardOpenOption.APPEND);
         }catch(IOException e){throw new LuaError(e.toString());}return none();});
     }
+    private GlyphSurface.Scene sceneFrame(){
+        SceneBatch batch=new SceneBatch();
+        if(ground){
+            int x=(int)Math.floor(camX/4)*4,z=(int)Math.floor(camZ/4)*4;
+            if(groundCache==null||x!=groundX||z!=groundZ||groundRevision!=terrain.revision()){
+                SceneBatch g=new SceneBatch();g.ground(terrain,x,z);groundCache=g.finish();
+                groundX=x;groundZ=z;groundRevision=terrain.revision();
+            }
+            batch.append(groundCache);
+        }
+        for(World.Body local:world.all()){
+            World.Body b=transformed(local);double dx=b.x-camX,dy=b.y-camY,dz=b.z-camZ;
+            if(dx*dx+dy*dy+dz*dz>(fog+b.r)*(fog+b.r))continue;
+            batch.material(materials.getOrDefault(b.id,-1));
+            SceneTools.Mesh mesh=meshes.get(b.id);if(mesh==null)batch.sphere(b);else batch.mesh(b,mesh);
+        }
+        batch.material(-1);for(SceneTools.Particle p:tools.particles())batch.particle(p);
+        return new GlyphSurface.Scene(batch.finish(),camX,camY,camZ,yaw,pitch,fov,fog,sun*day,ramp,textures.pixels());
+    }
     @Override public void doFrame(long now){
         if(dead||paused)return;
         if(lastFrame!=0&&now-lastFrame<1_000_000_000L/fpsLimit-1_000_000L){
@@ -262,9 +289,8 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
                 lua.call("fixedUpdate",num(1.0/60));accum-=1.0/60;}
             lua.call("update",num(dt));
             Arrays.fill(cells,' ');Arrays.fill(colors,0xffdddddd);Arrays.fill(depth,Double.POSITIVE_INFINITY);
-            if(ground)drawGround();
-            for(World.Body local:world.all()){World.Body b=transformed(local);SceneTools.Mesh mesh=meshes.get(b.id);if(mesh==null)sphere(b);else drawMesh(b,mesh);}
-            for(SceneTools.Particle p:tools.particles())point(p.x,p.y,p.z,0xffffaa55);
+            // The world is rasterized into an offscreen GPU framebuffer.
+            // Lua drawing and UI remain in the independent cell overlay.
             if(rain>0)for(int n=0;n<(int)(w*h*rain*.04);n++){
                 int x=Math.floorMod(n*73856093,w),y=Math.floorMod(n*19349663+(int)(elapsed*50),h);
                 put(x,y,'|',0xff8294a8,.01);
@@ -285,7 +311,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             double pan=Math.max(-1,Math.min(1,(x*Math.cos(yaw)-z*Math.sin(yaw))/Math.max(1,p[3]*.25)));
             try{player.setVolume((float)(volume*(1-Math.max(0,pan))),(float)(volume*(1+Math.min(0,pan))));}catch(Exception ignored){}
         }
-        surface.submit(w,h,cells,colors,color);
+        surface.submit(w,h,cells,colors,depth,color,sceneFrame());
         if(gesture.length()>0)gesture="";
         frames++;if(now-stamp>1000000000L){fps=frames;frames=0;stamp=now;}
         if(!paused)Choreographer.getInstance().postFrameCallback(this);
@@ -368,5 +394,8 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         }return super.onGenericMotionEvent(e);
     }
     public void key(int code,boolean down){if(!paused&&!dead)try{lua.call(down?"keyDown":"keyUp",num(code));}catch(Exception e){failure.failed(e);}}
-    public String frame(){StringBuilder b=new StringBuilder();for(int y=0;y<h;y++){b.append(cells,y*w,w);b.append('\n');}return b.toString();}
+    public String frame(){
+        StringBuilder b=new StringBuilder();for(int y=0;y<h;y++){b.append(cells,y*w,w);b.append('\n');}
+        return surface.exportText(b.toString());
+    }
 }

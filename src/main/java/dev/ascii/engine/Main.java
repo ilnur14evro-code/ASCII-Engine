@@ -22,6 +22,7 @@ public class Main extends Activity {
     private LinearLayout root,body; private ScrollView scroll; private CodeEditor editor;
     private Path project,exportFile; private String file,screen="library",exportName;
     private final Map<String,String> buffers=new LinkedHashMap<>();
+    private final List<String> tabs=new ArrayList<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private Runnable pending,draftTask; private GameView game; private String gameId,returnScreen; private Path gamePath,mounted; private long played;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -132,13 +133,28 @@ public class Main extends Activity {
             if(!m.title.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))continue;
             JSONObject stats=library.stats(m.id);
             String title=(stats.optBoolean("favorite")?"★ ":"")+m.title+" · "+m.version;
-            Button b=makeButton(title,()->gameDetails(m));
+            View card=gameCard(m,title,grid);
             if(grid){
                 if(count++%2==0){row=new LinearLayout(this);body.addView(row);}
-                row.addView(b,new LinearLayout.LayoutParams(0,-2,1));
-            }else body.addView(b);
+                row.addView(card,new LinearLayout.LayoutParams(0,-2,1));
+            }else body.addView(card);
         }
         if(games.isEmpty())line("Библиотека пуста. Установите .agame или соберите проект.");
+    }
+    private View gameCard(ProjectManifest m,String title,boolean grid)throws IOException{
+        LinearLayout card=new LinearLayout(this);card.setOrientation(grid?1:0);card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(8),dp(8),dp(8),dp(8));card.setBackgroundColor(0xff24272d);
+        Path dir=library.path(m.id),image=EngineFiles.resolve(dir,grid?"cover.png":"icon.png");
+        ImageView icon=new ImageView(this);icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if(Files.isRegularFile(image)){
+            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(image.toString(),o);
+            o.inSampleSize=1;while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>512)o.inSampleSize*=2;
+            o.inJustDecodeBounds=false;icon.setImageBitmap(BitmapFactory.decodeFile(image.toString(),o));
+        }else icon.setBackgroundColor(0xff383c44);
+        card.addView(icon,new LinearLayout.LayoutParams(grid?-1:dp(52),grid?dp(90):dp(52)));
+        TextView t=label(title,16);t.setPadding(dp(8),dp(8),dp(8),dp(8));card.addView(t);
+        card.setOnClickListener(v->safe(()->gameDetails(m)));card.setFocusable(true);
+        return card;
     }
     private void gameDetails(ProjectManifest m)throws Exception{
         JSONObject s=library.stats(m.id);
@@ -180,10 +196,10 @@ public class Main extends Activity {
         setContentView(f);game.requestFocus();
     }
     private void gameMenu(){
-        if(game==null)return;game.pause(true);
+        if(game==null)return;String frame=game.frame();game.pause(true);
         new AlertDialog.Builder(this).setTitle(game.profile()).setItems(new String[]{"Продолжить","Экспорт кадра","Перезапуск","Выйти","Перезагрузить Lua"},(d,n)->safe(()->{
             if(n==0)game.pause(false);
-            if(n==1){Path out=EngineFiles.resolve(fs.dir("exports"),"frame.txt");EngineFiles.text(out,game.frame());export(out,"frame.txt");game.pause(false);}
+            if(n==1){Path out=EngineFiles.resolve(fs.dir("exports"),"frame.txt");EngineFiles.text(out,frame);export(out,"frame.txt");game.pause(false);}
             if(n==2){Path p=gamePath;stopGame();launch(p,null);}
             if(n==3)stopGame();
             if(n==4){flush();game.reload();game.pause(false);}
@@ -209,7 +225,7 @@ public class Main extends Activity {
         }));
     }
     private void openProject(Path p)throws Exception{
-        flush();editor=null;project=p;file=ProjectManifest.read(p).entry;buffers.clear();show("editor");
+        flush();editor=null;project=p;file=ProjectManifest.read(p).entry;buffers.clear();tabs.clear();tabs.add(file);show("editor");
         Path draft=draftPath(file);
         if(Files.exists(draft)){
             String recovered=EngineFiles.read(draft);
@@ -287,6 +303,18 @@ public class Main extends Activity {
         row.addView(makeButton("Строка",()->prompt("Номер строки","1",s->safe(()->editor.line(Integer.parseInt(s))))));
         row.addView(makeButton("API",this::completion));
         for(String s:Arrays.asList("(","[","{","'",":",".","=","\t"))row.addView(makeButton(s,()->editor.insert(s.equals("\t")?"  ":s)));
+        HorizontalScrollView tabBar=new HorizontalScrollView(this);LinearLayout tabRow=new LinearLayout(this);
+        tabBar.addView(tabRow);root.addView(tabBar);
+        if(!tabs.contains(file))tabs.add(file);
+        for(String tab:new ArrayList<>(tabs)){
+            Button tabButton=makeButton((tab.equals(file)?"● ":"")+tab,()->selectFile(tab));
+            tabButton.setOnLongClickListener(v->{safe(()->{
+                flush();tabs.remove(tab);
+                if(tab.equals(file)){editor=null;file=tabs.isEmpty()?ProjectManifest.read(project).entry:tabs.get(tabs.size()-1);}
+                show("editor");
+            });return true;});
+            tabRow.addView(tabButton);
+        }
         scroll.setVisibility(View.GONE);
         editor=new CodeEditor(this);editor.setTextSize(getPreferences(0).getInt("font",15));root.addView(editor,new LinearLayout.LayoutParams(-1,0,1));
         String text=buffers.get(file);if(text==null)text=EngineFiles.read(EngineFiles.resolve(project,file));
@@ -332,7 +360,7 @@ public class Main extends Activity {
         flush();Path p=EngineFiles.resolve(project,name);
         if(!Files.isRegularFile(p))throw new IOException("Файл отсутствует");
         if(!name.matches("(?i).*\\.(lua|json|txt|vert|frag|glsl|md|csv|xml)$")){preview(p);return;}
-        editor=null;file=name;show("editor");
+        editor=null;file=name;if(!tabs.contains(name))tabs.add(name);show("editor");
     }
     private void preview(Path p)throws Exception{
         String n=p.getFileName().toString().toLowerCase(Locale.ROOT);
@@ -437,7 +465,7 @@ public class Main extends Activity {
         }
     }
     private void resourcesPage()throws Exception{
-        button("Выбрать проект",()->chooseProject(p->{flush();editor=null;buffers.clear();project=p;file=ProjectManifest.read(p).entry;show("resources");}));
+        button("Выбрать проект",()->chooseProject(p->{flush();editor=null;buffers.clear();project=p;file=ProjectManifest.read(p).entry;tabs.clear();tabs.add(file);show("resources");}));
         if(project==null){line("Выберите проект для просмотра ресурсов");return;}
         button("Импорт ресурса",()->openDocument(IMPORT_RESOURCE,"*/*"));
         for(String n:projects.files(project))button(n,()->preview(EngineFiles.resolve(project,n)));

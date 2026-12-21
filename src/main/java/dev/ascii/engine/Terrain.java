@@ -10,8 +10,10 @@ public final class Terrain {
     };
     private final Map<Long,Double> edits=new HashMap<>();
     private long seed;
+    private long revision;
+    public long revision(){return revision;}
     private long key(int x,int z){return ((long)x<<32)^(z&0xffffffffL);}
-    public void seed(long s){seed=s;chunks.clear();edits.clear();}
+    public void seed(long s){seed=s;chunks.clear();edits.clear();revision++;}
     public double height(int x,int z){
         Double edit=edits.get(key(x,z));if(edit!=null)return edit;
         int cx=Math.floorDiv(x,SIZE),cz=Math.floorDiv(z,SIZE);long k=key(cx,cz);
@@ -25,7 +27,7 @@ public final class Terrain {
     public void set(int x,int z,double h){
         if(!Double.isFinite(h)||Math.abs(h)>10000)throw new IllegalArgumentException("Высота");
         if(edits.size()>=100000&&!edits.containsKey(key(x,z)))throw new IllegalStateException("Лимит изменений");
-        edits.put(key(x,z),h);
+        edits.put(key(x,z),h);revision++;
     }
     public String serialize()throws JSONException{
         JSONArray a=new JSONArray();for(Map.Entry<Long,Double> e:edits.entrySet()){
