@@ -167,7 +167,9 @@ public class Main extends Activity {
             .setItems(actions,(d,n)->safe(()->{
                 switch(n){
                     case 0:launch(library.path(m.id),null);break;
-                    case 1:launch(library.path(m.id),"auto");break;
+                    case 1:
+                    if(!saves.list(m.id).contains("auto")){message("Продолжить","Автосохранение отсутствует.");break;}
+                    launch(library.path(m.id),"auto");break;
                     case 2:library.favorite(m.id,!s.optBoolean("favorite"));show("library");break;
                     case 3:saveSlots(m.id);break;
                     case 4:Path copy=projects.duplicate(library.path(m.id),m.title+" копия");openProject(copy);break;

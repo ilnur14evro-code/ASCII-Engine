@@ -10,6 +10,7 @@ public final class Saves {
     private final boolean workspace;
     public Saves(EngineFiles fs){this(fs,false);}
     public Saves(EngineFiles fs,boolean workspace){this.fs=fs;this.workspace=workspace;}
+    public boolean isWorkspace(){return workspace;}
     private Path base() throws IOException {
         return workspace ? EngineFiles.resolve(fs.dir("saves"),".projects") : fs.dir("saves");
     }
