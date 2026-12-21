@@ -93,7 +93,7 @@ public class Main extends Activity {
    java.nio.file.Path p=project.toPath(),tmp=Paths.get(project+".tmp");
    Files.write(tmp,data);Files.copy(p,Paths.get(project+".bak"),StandardCopyOption.REPLACE_EXISTING);
    Files.move(tmp,p,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-   Toast.makeText(this,"Сохранено",0).show();
+   Toast.makeText(this,"Сохранено",Toast.LENGTH_SHORT).show();
   }catch(Exception e){error(e);}
  }
  protected void onActivityResult(int r,int c,Intent i){
