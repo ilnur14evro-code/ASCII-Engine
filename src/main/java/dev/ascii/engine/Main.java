@@ -91,6 +91,11 @@ public class Main extends Activity {
  class Stage extends View {
   Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
   LuaValue frame;
+  int budget;
+  public void onWindowFocusChanged(boolean focused){
+   super.onWindowFocusChanged(focused);
+   if(!focused){left=right=-1;dx=dy=0;}
+  }
   float[][] balls=new float[64][4];
   int count,w,h,left=-1,right=-1,frames,fps;
   float x,z,yaw,pitch,ax,ay,dx,dy,lastX,lastY;
@@ -100,6 +105,14 @@ public class Main extends Activity {
    super(Main.this);ink.setTypeface(Typeface.MONOSPACE);ink.setColor(0xffd0ece6);
    Globals g=new Globals();g.load(new BaseLib());g.load(new PackageLib());g.load(new MathLib());g.load(new StringLib());g.load(new TableLib());
    for(String k:new String[]{"require","package","loadfile","dofile","load","print"})g.set(k,LuaValue.NIL);
+   g.load(new DebugLib(){
+    public void onInstruction(int pc, LuaValue value, int top){
+     if(--budget<0)throw new LuaError("Лимит инструкций Lua");
+     super.onInstruction(pc,value,top);
+    }
+   });
+   for(String k:new String[]{"debug","pcall","xpcall","collectgarbage"})g.set(k,LuaValue.NIL);
+   budget=100000;
    LuaC.install(g);
    g.set("sphere",new VarArgFunction(){public Varargs invoke(Varargs a){
     if(count<64){for(int j=0;j<4;j++)balls[count][j]=(float)a.checkdouble(j+1);count++;}return NONE;
@@ -129,7 +142,7 @@ public class Main extends Activity {
    w=cols;float cell=getWidth()/(float)w;h=Math.max(1,(int)(getHeight()/(2*cell)));
    if(grid==null||grid.length!=w*h)grid=new char[w*h];
    java.util.Arrays.fill(grid,'\0');count=0;
-   try{frame.call(LuaValue.valueOf((now-start)*1e-9));}catch(Exception e){post(()->{if(stage==this){Main.this.onBackPressed();error(e);}});return;}
+   budget=50000;try{frame.call(LuaValue.valueOf((now-start)*1e-9));}catch(Exception e){post(()->{if(stage==this){Main.this.onBackPressed();error(e);}});return;}
    double s=Math.sin(yaw),q=Math.cos(yaw);
    x+=3*dt*(dx*q+dy*s);z+=3*dt*(dy*q-dx*s);
    String ramp=" .:;-~=+!*ox%#@";
