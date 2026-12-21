@@ -18,6 +18,36 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
  static native float ground(float x,float z);
  static native int chunk(ByteBuffer b,int x,int z);
  GLSurfaceView view;
+ Scene scene;
+ String script;
+ volatile boolean failed;
+ int limit;
+ long sampleTime;
+ int frames,fps;
+ boolean hudQueued;
+ final java.util.concurrent.atomic.AtomicBoolean busy=new java.util.concurrent.atomic.AtomicBoolean();
+ android.widget.TextView overlay;
+ void fail(Throwable problem){
+  failed=true;
+  runOnUiThread(()->{
+   if(isFinishing()||isDestroyed())return;
+   new android.app.AlertDialog.Builder(this).setTitle("Ошибка 3D").setMessage(problem.toString()).setOnDismissListener(d->finish()).setPositiveButton("Закрыть",null).show();
+  });
+ }
+ void hud(long now){
+  frames++;
+  if(now-sampleTime<250000000L||!busy.compareAndSet(false,true))return;
+  fps=(int)(frames*1e9/Math.max(1L,now-sampleTime));frames=0;sampleTime=now;
+  StringBuilder s=new StringBuilder().append(fps).append(" FPS   |   ").append(tiles.size()).append(" чанков");
+  int line=0; if(scene!=null)for(int i=0;i<scene.lines;i++){
+   int row=Math.max(1,Math.min(60,scene.ly[i]));
+   int target=Math.max(line+1,row);while(line<target){s.append('\n');line++;}
+   for(int j=0;j<Math.min(120,scene.lx[i]);j++)s.append(' ');
+   s.append(scene.labels[i]);
+  }
+  String text=s.toString();
+  overlay.post(()->{overlay.setText(text);busy.set(false);});
+ }
  int left=-1,right=-1;
  float lx,ly,rx,ry;
  volatile float forward,side,yaw,pitch=-.16f;
@@ -44,7 +74,14 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   view.setEGLConfigChooser(8,8,8,8,24,0);
   view.setRenderer(this);
   view.setOnTouchListener((v,e)->touch(e));
-  setContentView(view);
+  script=getIntent().getStringExtra("script");
+  limit=Math.max(15,getSharedPreferences("Main",0).getInt("limit",30));
+  android.widget.FrameLayout layout=new android.widget.FrameLayout(this);
+  layout.addView(view);
+  overlay=new android.widget.TextView(this);overlay.setTypeface(Typeface.MONOSPACE);
+  overlay.setTextColor(Color.WHITE);overlay.setTextSize(13);overlay.setPadding(24,18,0,0);
+  overlay.setShadowLayer(3,1,1,Color.BLACK);
+  layout.addView(overlay);setContentView(layout);
  }
  protected void onPause(){super.onPause();forward=side=0;left=right=-1;view.onPause();}
  protected void onResume(){super.onResume();view.onResume();}
@@ -78,6 +115,9 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   return s;
  }
  public void onSurfaceCreated(GL10 unused,EGLConfig config){
+  try{setup();}catch(RuntimeException|StackOverflowError e){fail(e);}
+ }
+ void setup(){
   generation++;tiles.clear();pending.clear();ready.clear();last=0;
   program=glCreateProgram();
   int v=shader(GL_VERTEX_SHADER,"world.vert"),f=shader(GL_FRAGMENT_SHADER,"world.frag");
@@ -97,10 +137,12 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   GLUtils.texImage2D(GL_TEXTURE_2D,0,atlas,0);atlas.recycle();
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  if(script!=null&&scene==null)scene=new Scene(this,script);
+  if(scene!=null)scene.upload();
   glEnable(GL_DEPTH_TEST);glClearColor(.055f,.095f,.15f,1);
  }
  public void onSurfaceChanged(GL10 unused,int w,int h){
-  glViewport(0,0,w,h);
+  if(failed)return;glViewport(0,0,w,h);
   Matrix.perspectiveM(projection,0,67,w/(float)Math.max(h,1),.08f,105);
   cols=Math.max(1,w/9);rows=Math.max(1,h/15);
   glUniform2f(grid,w/(float)cols,h/(float)rows);
@@ -140,11 +182,23 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
      if(Math.max(Math.abs(a),Math.abs(b))==r)request(cx+a,cz+b);
  }
  public void onDrawFrame(GL10 unused){
-  long now=System.nanoTime();float dt=last==0?0:Math.min(.06f,(now-last)*1e-9f);last=now;
+  if(failed)return;
+  try{render();}catch(RuntimeException|StackOverflowError e){fail(e);}
+ }
+ void render(){
+  long now=System.nanoTime();
+  if(last!=0&&now-last<1000000000L/limit-1500000L){
+   java.util.concurrent.locks.LockSupport.parkNanos(1000000000L/limit-(now-last));
+   now=System.nanoTime();
+  }
+  float dt=last==0?0:Math.min(.06f,(now-last)*1e-9f);last=now;
   float a=yaw,b=pitch,s=(float)Math.sin(a),q=(float)Math.cos(a),p=(float)Math.cos(b);
   float u=side,v=forward,d=dt*7/Math.max(1,(float)Math.hypot(u,v));
-  x+=(q*u+s*v)*d;z+=(s*u-q*v)*d;
+  float nx=x+(q*u+s*v)*d,nz=z+(s*u-q*v)*d;
+  if(scene==null||scene.clear(nx,z))x=nx;
+  if(scene==null||scene.clear(x,nz))z=nz;
   float y=ground(x,z)+1.65f;
+  if(scene!=null)scene.tick(dt,y);
   stream((int)Math.floor(x/16),(int)Math.floor(z/16));
   Matrix.setLookAtM(camera,0,x,y,z,x+s*p,y+(float)Math.sin(b),z-q*p,0,1,0);
   Matrix.multiplyMM(vp,0,projection,0,camera,0);
@@ -158,5 +212,7 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
    for(int i=0;i<3;i++)glVertexAttribPointer(i,3,GL_FLOAT,false,36,i*12);
    glDrawArrays(GL_TRIANGLES,0,t.count);
   }
+  if(scene!=null)scene.draw();
+  hud(now);
  }
 }

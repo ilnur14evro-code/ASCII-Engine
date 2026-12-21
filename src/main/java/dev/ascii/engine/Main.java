@@ -72,6 +72,12 @@ public class Main extends Activity {
   project=f;page(f.getName());
   code=new EditText(this);code.setTypeface(Typeface.MONOSPACE);code.setGravity(Gravity.TOP);code.setMinLines(12);code.setTextSize(14);list.addView(code);
   try{code.setText(new String(Files.readAllBytes(f.toPath()),"UTF-8"));}catch(Exception e){error(e);return;}
+  button("Запуск 3D • GPU",()->{
+   String src=code.getText().toString();
+   if(src.length()>131072)throw new IllegalArgumentException("Лимит 128 К");
+   startActivity(new Intent(this,Landscape.class).putExtra("script",src));
+  });
+  button("Шаблон 3D • вставить в редактор",()->new AlertDialog.Builder(this).setMessage("Заменить текст редактора?").setPositiveButton("Да",(d,i)->code.setText(Scene.EXAMPLE)).setNegativeButton("Нет",null).show());
   button("Запуск без сохранения",()->play(code.getText().toString()));
   button("Сохранить",()->save(code.getText().toString()));
   button("Вернуть предыдущий текст в редактор",()->{
