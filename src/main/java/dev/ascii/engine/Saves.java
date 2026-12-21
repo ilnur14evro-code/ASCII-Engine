@@ -7,9 +7,14 @@ import java.util.*;
 
 public final class Saves {
     private final EngineFiles fs;
-    public Saves(EngineFiles fs){this.fs=fs;}
+    private final boolean workspace;
+    public Saves(EngineFiles fs){this(fs,false);}
+    public Saves(EngineFiles fs,boolean workspace){this.fs=fs;this.workspace=workspace;}
+    private Path base() throws IOException {
+        return workspace ? EngineFiles.resolve(fs.dir("saves"),".projects") : fs.dir("saves");
+    }
     private Path slot(String id,String slot)throws IOException{
-        return EngineFiles.resolve(fs.dir("saves"),ProjectManifest.validId(id)+"/"+ProjectManifest.validId(slot)+".json");
+        return EngineFiles.resolve(base(),ProjectManifest.validId(id)+"/"+ProjectManifest.validId(slot)+".json");
     }
     public void save(String id,String slot,String data)throws IOException {
         if(data.length()>EngineFiles.TEXT_LIMIT)throw new IOException("Сохранение слишком велико");
@@ -43,7 +48,7 @@ public final class Saves {
         }catch(JSONException e){throw new IOException(e);}
     }
     public List<String> list(String id)throws IOException {
-        Path p=EngineFiles.resolve(fs.dir("saves"),ProjectManifest.validId(id));List<String> out=new ArrayList<>();
+        Path p=EngineFiles.resolve(base(),ProjectManifest.validId(id));List<String> out=new ArrayList<>();
         if(Files.isDirectory(p))try(DirectoryStream<Path> ds=Files.newDirectoryStream(p,"*.json")){
             for(Path f:ds){String n=f.getFileName().toString();out.add(n.substring(0,n.length()-5));}
         }Collections.sort(out);return out;

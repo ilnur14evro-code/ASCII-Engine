@@ -24,6 +24,14 @@ public final class Terrain {
         }
         return a[Math.floorMod(z,SIZE)*SIZE+Math.floorMod(x,SIZE)];
     }
+    /** Height of the same two triangles used by the terrain mesh. */
+    public double surface(double x,double z) {
+        int ix=(int)Math.floor(x), iz=(int)Math.floor(z);
+        double u=x-ix, v=z-iz;
+        double b=height(ix+1,iz), c=height(ix,iz+1);
+        if(u+v<=1) return (1-u-v)*height(ix,iz)+u*b+v*c;
+        return (1-v)*b+(1-u)*c+(u+v-1)*height(ix+1,iz+1);
+    }
     public void set(int x,int z,double h){
         if(!Double.isFinite(h)||Math.abs(h)>10000)throw new IllegalArgumentException("Высота");
         if(edits.size()>=100000&&!edits.containsKey(key(x,z)))throw new IllegalStateException("Лимит изменений");

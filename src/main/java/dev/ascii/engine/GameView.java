@@ -297,7 +297,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             while(accum>=1.0/60){
                 Iterator<Map.Entry<Integer,Vehicle>> vi=vehicles.entrySet().iterator();
                 while(vi.hasNext()){Vehicle v=vi.next().getValue();try{v.step(world,terrain,ground);}catch(IllegalArgumentException e){vi.remove();}}
-                tracks.step(world,1.0/60);world.step(1.0/60);tools.step(1.0/60);
+                tracks.step(world,1.0/60);world.step(1.0/60,ground?terrain:null);tools.step(1.0/60);
                 for(Map.Entry<Integer,Double> anim:animations.entrySet())try{world.get(anim.getKey()).yaw+=anim.getValue()/60;}catch(IllegalArgumentException ignored){}
                 lua.call("fixedUpdate",num(1.0/60));accum-=1.0/60;}
             lua.call("update",num(dt));
@@ -407,8 +407,13 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         }return super.onGenericMotionEvent(e);
     }
     public void key(int code,boolean down){if(!paused&&!dead)try{lua.call(down?"keyDown":"keyUp",num(code));}catch(Exception e){failure.failed(e);}}
-    public String frame(){
+    public void exportFrame(java.util.function.Consumer<String> result){
         StringBuilder b=new StringBuilder();for(int y=0;y<h;y++){b.append(cells,y*w,w);b.append('\n');}
-        return surface.exportText(b.toString());
+        boolean resume=paused;
+        if(resume)surface.onResume();
+        surface.exportTextAsync(b.toString(), text -> {
+            if(resume && paused && !dead)surface.onPause();
+            result.accept(text);
+        });
     }
 }

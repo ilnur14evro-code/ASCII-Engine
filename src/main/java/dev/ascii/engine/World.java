@@ -18,10 +18,17 @@ public final class World {
     public Collection<Body> all(){return bodies.values();}
     public void clear(){bodies.clear();}
     public double gravity=-9.81;
-    public void step(double dt){
+    public void step(double dt){step(dt,null);}
+    public void step(double dt,Terrain terrain){
         for(Body b:bodies.values())if(b.dynamic){
             b.yaw+=b.angular*dt;b.vy+=gravity*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
-            if(b.y<b.r){b.y=b.r;b.vy=-b.vy*b.bounce;b.vx*=Math.max(0,1-b.friction*dt);b.vz*=Math.max(0,1-b.friction*dt);}
+            double floor=terrain==null?0:terrain.surface(b.x,b.z);
+            if(b.y<floor+b.r){
+                b.y=floor+b.r;
+                if(b.vy<0)b.vy=-b.vy*b.bounce;
+                b.vx*=Math.max(0,1-b.friction*dt);
+                b.vz*=Math.max(0,1-b.friction*dt);
+            }
         }
         List<Body> a=new ArrayList<>(bodies.values());
         a.sort(Comparator.comparingDouble(b->b.x-b.r));

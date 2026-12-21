@@ -50,7 +50,7 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         }
     }
     private volatile Frame latest,uploaded;
-    private volatile boolean captureRequested;
+    private final java.util.concurrent.atomic.AtomicBoolean captureRequested=new java.util.concurrent.atomic.AtomicBoolean();
     private volatile char[] captured;private volatile int capturedWidth,capturedHeight;
     private ByteBuffer glyphBuffer,colorBuffer;
     public GlyphSurface(Context c){
@@ -159,10 +159,10 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
     public void onDrawFrame(javax.microedition.khronos.opengles.GL10 unused){
         Frame frame=latest;glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);if(frame==null)return;
         prepare(frame);glUniform1f(encodeLoc,0);quad();
-        if(captureRequested)capture(frame);
+        if(captureRequested.getAndSet(false))capture(frame);
     }
     public char cell(int x,int y){
-        captureRequested=true;requestRender();char[] data=captured;int w=capturedWidth,h=capturedHeight;
+        if(captureRequested.compareAndSet(false,true))requestRender();char[] data=captured;int w=capturedWidth,h=capturedHeight;
         if(data==null||x<0||y<0||x>=w||y>=h||y*w+x>=data.length)return ' ';
         return data[y*w+x];
     }
@@ -192,16 +192,29 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         }
         return result;
     }
-    public String exportText(String fallback){
-        CountDownLatch done=new CountDownLatch(1);String[] result=new String[1];
-        queueEvent(()->{
-            try{
-                Frame frame=latest;if(frame==null)return;
-                prepare(frame);char[] chars=capture(frame);
-                if(chars!=null){StringBuilder s=new StringBuilder();for(int y=0;y<frame.h;y++){s.append(chars,y*frame.w,frame.w);s.append('\n');}result[0]=s.toString();}
-            }catch(RuntimeException ignored){}finally{done.countDown();}
+    public void exportTextAsync(String fallback, java.util.function.Consumer<String> result) {
+        queueEvent(() -> {
+            String output=fallback;
+            try {
+                Frame frame=latest;
+                if(frame!=null) {
+                    prepare(frame);
+                    char[] chars=capture(frame);
+                    if(chars!=null) {
+                        StringBuilder text=new StringBuilder();
+                        for(int y=0;y<frame.h;y++) {
+                            text.append(chars,y*frame.w,frame.w);
+                            text.append('\n');
+                        }
+                        output=text.toString();
+                    }
+                }
+            } catch(RuntimeException ignored) {
+                // Keep the CPU frame if GPU capture is unavailable.
+            }
+            String capturedText=output;
+            post(() -> result.accept(capturedText));
         });
-        try{if(done.await(2,TimeUnit.SECONDS)&&result[0]!=null)return result[0];}catch(InterruptedException e){Thread.currentThread().interrupt();}
-        return fallback;
+        requestRender();
     }
 }

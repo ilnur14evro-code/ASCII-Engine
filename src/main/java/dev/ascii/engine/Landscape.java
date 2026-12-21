@@ -214,7 +214,7 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   stream((int)Math.floor(x/16),(int)Math.floor(z/16));
   Matrix.setLookAtM(camera,0,x,y,z,x+s*p,y+(float)Math.sin(b),z-q*p,0,1,0);
   Matrix.multiplyMM(vp,0,projection,0,camera,0);
-  lighting.apply(dt);glBindFramebuffer(GL_FRAMEBUFFER,sceneFbo);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+  glUseProgram(program);lighting.apply(dt);glBindFramebuffer(GL_FRAMEBUFFER,sceneFbo);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
   glUniformMatrix4fv(uniform,1,false,vp,0);glUniform3f(eye,x,y,z);
   for(int i=0;i<3;i++)glEnableVertexAttribArray(i);
   for(Tile t:tiles.values()){

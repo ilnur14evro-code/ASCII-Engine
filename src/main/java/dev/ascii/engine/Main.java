@@ -25,7 +25,7 @@ public class Main extends Activity {
     private final Map<String,String> buffers=new LinkedHashMap<>();
     private final List<String> tabs=new ArrayList<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private Runnable pending,draftTask; private GameView game; private String gameId,returnScreen; private Path gamePath,mounted; private long played;
+    private Runnable pending,draftTask; private GameView game; private String gameId,returnScreen; private boolean playingProject; private Path gamePath,mounted; private long played;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private PrivateKey signingKey; private String signingId;
     private static final int OPEN_PACKAGE=10,IMPORT_RESOURCE=11,EXPORT=12,TRUST_KEY=13,SIGN_KEY=14;
@@ -104,7 +104,7 @@ public class Main extends Activity {
                 case "projects":projectPage();break;
                 case "editor":if(project==null){line("Выберите проект");button("Проекты",()->show("projects"));}else editorPage();break;
                 case "resources":resourcesPage();break;
-                case "updates":button("Открыть пакет или обновление",()->openDocument(OPEN_PACKAGE,"*/*"));button("Создать обновление",this::buildPatch);break;
+                case "updates":line("Выберите .apatch для установленной игры.");button("Установить обновление",()->openDocument(OPEN_PACKAGE,"*/*"));button("Создать обновление",this::buildPatch);break;
                 case "saves":savesPage();break;
                 case "diagnostics":diagnostics();break;
                 case "settings":settings();break;
@@ -140,7 +140,10 @@ public class Main extends Activity {
                 row.addView(card,new LinearLayout.LayoutParams(0,-2,1));
             }else body.addView(card);
         }
-        if(games.isEmpty())line("Библиотека пуста. Установите .agame или соберите проект.");
+        if(games.isEmpty()){
+            line("Библиотека пуста. Создайте проект или установите .agame.");
+            button("Создать проект",this::newProject);
+        }
     }
     private View gameCard(ProjectManifest m,String title,boolean grid)throws IOException{
         LinearLayout card=new LinearLayout(this);card.setOrientation(grid?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);card.setGravity(Gravity.CENTER_VERTICAL);
@@ -184,11 +187,12 @@ public class Main extends Activity {
     }
     private void launch(Path p,String slot)throws Exception{
         flush();ProjectManifest m=ProjectManifest.read(p);
-        String dataId=p.toAbsolutePath().startsWith(fs.dir("projects"))?"dev-"+m.id:m.id;
+        playingProject=p.toAbsolutePath().startsWith(fs.dir("projects"));
+        String dataId=m.id;
         Path runtime=p;
-        if(!dataId.startsWith("dev-"))runtime=mods.mount(p,m.id);
+        if(!playingProject)runtime=mods.mount(p,m.id);
         mounted=runtime.equals(p)?null:runtime.getParent();
-        try{game=new GameView(this,runtime,saves,dataId,slot,e->{stopGame();fail(e);});}
+        try{game=new GameView(this,runtime,playingProject?new Saves(fs,true):saves,dataId,slot,e->{stopGame();fail(e);});}
         catch(Exception e){if(mounted!=null){EngineFiles.delete(mounted);mounted=null;}throw e;}
         gameId=dataId;gamePath=p;returnScreen=screen;played=SystemClock.elapsedRealtime();
         FrameLayout f=new FrameLayout(this);f.setBackgroundColor(0xff000000);f.addView(game);
@@ -197,18 +201,25 @@ public class Main extends Activity {
         setContentView(f);game.requestFocus();
     }
     private void gameMenu(){
-        if(game==null)return;String frame=game.frame();game.pause(true);
+        if(game==null)return;game.pause(true);
         new AlertDialog.Builder(this).setTitle(game.profile()).setItems(new String[]{"Продолжить","Экспорт кадра","Перезапуск","Выйти","Перезагрузить Lua"},(d,n)->safe(()->{
             if(n==0)game.pause(false);
-            if(n==1){Path out=EngineFiles.resolve(fs.dir("exports"),"frame.txt");EngineFiles.text(out,frame);export(out,"frame.txt");game.pause(false);}
+            if(n==1){
+                GameView current=game;
+                current.exportFrame(text -> safe(() -> {
+                    if(game!=current)return;
+                    Path out=EngineFiles.resolve(fs.dir("exports"),"frame.txt");
+                    EngineFiles.text(out,text);current.pause(false);export(out,"frame.txt");
+                }));
+            }
             if(n==2){Path p=gamePath;stopGame();launch(p,null);}
             if(n==3)stopGame();
-            if(n==4){flush();game.reload();game.pause(false);}
+            if(n==4){try{flush();game.reload();}finally{game.pause(false);}}
         })).setOnCancelListener(d->game.pause(false)).show();
     }
     private void stopGame(){
         if(game==null)return;game.close();game=null;
-        if(gameId!=null&&!gameId.startsWith("dev-"))safe(()->library.launched(gameId,SystemClock.elapsedRealtime()-played));
+        if(gameId!=null&&!playingProject)safe(()->library.launched(gameId,SystemClock.elapsedRealtime()-played));
         if(mounted!=null){try{EngineFiles.delete(mounted);}catch(IOException ignored){}mounted=null;}
         gameId=null;show(returnScreen==null?"library":returnScreen);
     }
@@ -242,7 +253,16 @@ public class Main extends Activity {
         });
         for(Path p:list){
             ProjectManifest m=ProjectManifest.read(p);
-            button(m.title+" · "+m.version,()->projectActions(p,m));
+            LinearLayout card=new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(8),dp(8),dp(8),dp(8));
+            card.setBackgroundColor(0xff24272d);
+            card.addView(label(m.title+" · "+m.version,18));
+            LinearLayout actions=new LinearLayout(this);
+            card.addView(actions);
+            actions.addView(makeButton("Редактировать",()->openProject(p)),new LinearLayout.LayoutParams(0,-2,2));
+            actions.addView(makeButton("Действия",()->projectActions(p,m)),new LinearLayout.LayoutParams(0,-2,1));
+            body.addView(card);
         }
     }
     private void projectActions(Path p,ProjectManifest m){
@@ -288,12 +308,16 @@ public class Main extends Activity {
     private void editorPage()throws Exception{
         TextView heading=label(ProjectManifest.read(project).title+" · "+file,16);
         heading.setPadding(dp(12),dp(4),dp(12),dp(4));root.addView(heading);
+        TextView hint=label("Редактируйте код ниже. Изменения сохраняются автоматически.",13);
+        hint.setPadding(dp(12),0,dp(12),dp(4));root.addView(hint);
+        LinearLayout actions=new LinearLayout(this);
+        root.addView(actions);
+        actions.addView(makeButton("Запуск",()->{flush();checkOrThrow(project);launch(project,null);}),new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(makeButton("Собрать",()->buildGame(project)),new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(makeButton("Файлы",this::fileTree),new LinearLayout.LayoutParams(0,-2,1));
         HorizontalScrollView bar=new HorizontalScrollView(this);LinearLayout row=new LinearLayout(this);bar.addView(row);root.addView(bar);
-        row.addView(makeButton("Файлы",this::fileTree));
         row.addView(makeButton("Сохранить",this::flush));
         row.addView(makeButton("Проверить",this::checkProject));
-        row.addView(makeButton("Запуск",()->{flush();checkOrThrow(project);launch(project,null);}));
-        row.addView(makeButton("Сборка",()->{flush();buildGame(project);}));
         row.addView(makeButton("Консоль",this::console));
         row.addView(makeButton("Управление",()->controls("dev-"+ProjectManifest.read(project).id)));
         row.addView(makeButton("Сцена",this::sceneEditor));
@@ -329,7 +353,7 @@ public class Main extends Activity {
         editor.requestFocus();
     }
     private void fileTree()throws Exception{
-        flush();List<String> files=projects.files(project);List<String> options=new ArrayList<>(Arrays.asList("+ Файл","+ Каталог","Импорт ресурса","Снимок версии","История файла"));
+        flush();List<String> files=projects.files(project);List<String> options=new ArrayList<>(Arrays.asList("+ Файл","+ Каталог","Импорт ресурса","Снимок версии","История файла","Удалить текущий файл"));
         options.addAll(files);
         choose("Файлы проекта",options,n->{
             if(n==0){prompt("Относительный путь","scripts/module.lua",s->safe(()->{
@@ -340,7 +364,19 @@ public class Main extends Activity {
             else if(n==2)openDocument(IMPORT_RESOURCE,"*/*");
             else if(n==3){projects.checkpoint(project);Toast.makeText(this,"Снимок сохранён",Toast.LENGTH_SHORT).show();}
             else if(n==4)fileHistory();
-            else selectFile(files.get(n-5));
+            else if(n==5){
+                String target=file;
+                if(target.equals(ProjectManifest.read(project).entry))throw new IOException("Нельзя удалить точку входа");
+                confirm("Удалить файл?",target,()->{
+                    flush();
+                    Path source=EngineFiles.resolve(project,target);
+                    Path backup=EngineFiles.resolve(fs.dir("backups"),"deleted-"+UUID.randomUUID());
+                    EngineFiles.copy(source,backup);Files.delete(source);
+                    buffers.remove(target);tabs.remove(target);
+                    file=ProjectManifest.read(project).entry;editor=null;show("editor");
+                });
+            }
+            else selectFile(files.get(n-6));
         });
     }
     private void fileHistory()throws Exception{
@@ -553,39 +589,54 @@ public class Main extends Activity {
             catch(Exception e){EngineFiles.delete(tmp);throw e;}
         },()->{
             Packages.Info info=result[0];
+            boolean replacing=info.type.equals("agame") &&
+                Files.exists(EngineFiles.resolve(fs.dir("games"),info.id));
+            boolean[] accepted={false};
             AlertDialog dialog=new AlertDialog.Builder(this).setTitle(info.type+" · "+info.id)
                 .setMessage("Версия "+info.version+"\n"+info.bytes/1024+" КиБ\n"+
-                    (info.authenticated?"Подпись проверена":"Без подтверждённой подписи"))
-                .setPositiveButton("Установить",(d,n)->safe(()->{
-                    switch(info.type){
-                        case "agame":{
-                            Path existing=EngineFiles.resolve(fs.dir("games"),info.id);
-                            if(Files.exists(existing)){
-                                confirm("Заменить игру?","Сохранения останутся.",()->{library.install(info.contents,true);show("library");launch(library.path(info.id),null);});
-                            }else{library.install(info.contents,false);show("library");
-                                confirm("Установлено","Запустить игру?",()->launch(library.path(info.id),null));}
-                            break;
+                    (info.authenticated?"Подпись проверена":"Без подтверждённой подписи")+
+                    (replacing?"\nИгра будет заменена. Сохранения останутся.":""))
+                .setPositiveButton(replacing?"Заменить":"Установить",(d,n)->{
+                    accepted[0]=true;
+                    background("Установка",()->{
+                        try { installPackage(info,replacing); }
+                        finally { EngineFiles.delete(tmp); }
+                    },()->{
+                        switch(info.type){
+                            case "aproject": openProject(projects.open(info.id));break;
+                            case "asave": show("saves");break;
+                            case "apack": show("resources");break;
+                            default: show("library");
                         }
-                        case "apatch":patches.apply(info);show("library");break;
-                        case "aproject":{
-                            ProjectManifest m=ProjectManifest.read(info.contents);
-                            Path p=EngineFiles.resolve(fs.dir("projects"),m.id);
-                            if(Files.exists(p)){openProject(projects.duplicate(info.contents,m.title+" копия"));}
-                            else{EngineFiles.copy(info.contents,p);openProject(p);}break;
-                        }
-                        case "asave":saves.importSave(info.contents,info.id);show("saves");break;
-                        case "amod":mods.install(info.contents,info.id);show("library");break;
-                        case "apack":{
-                            Path dest=EngineFiles.resolve(fs.dir("resources"),info.id);
-                            if(Files.exists(dest))throw new IOException("Такой пакет уже установлен");
-                            EngineFiles.copy(info.contents,dest);show("resources");break;
-                        }
-                    }
-                })).setNegativeButton("Отмена",null).create();
-            // The confirmation may open a second dialog for replacement. Keep its input until it closes.
-            dialog.setOnDismissListener(d->handler.postDelayed(()->{try{EngineFiles.delete(tmp);}catch(IOException ignored){}},120000));
+                        if(info.type.equals("agame"))
+                            confirm("Установлено","Запустить игру?",()->launch(library.path(info.id),null));
+                    });
+                }).setNegativeButton("Отмена",null).create();
+            dialog.setOnDismissListener(d->{
+                if(!accepted[0])try{EngineFiles.delete(tmp);}catch(IOException ignored){}
+            });
             dialog.show();
         });
+    }
+    private void installPackage(Packages.Info info,boolean replacing)throws Exception {
+        switch(info.type) {
+            case "agame": library.install(info.contents,replacing);break;
+            case "apatch": patches.apply(info);break;
+            case "aproject":
+                ProjectManifest m=ProjectManifest.read(info.contents);
+                Path dest=EngineFiles.resolve(fs.dir("projects"),m.id);
+                if(Files.exists(dest))throw new IOException("Проект с таким ID уже существует");
+                EngineFiles.copy(info.contents,dest);
+                break;
+            case "asave": saves.importSave(info.contents,info.id);break;
+            case "amod": mods.install(info.contents,info.id);break;
+            case "apack":
+                Path resources=EngineFiles.resolve(fs.dir("resources"),info.id);
+                if(Files.exists(resources))throw new IOException("Такой пакет уже установлен");
+                EngineFiles.copy(info.contents,resources);
+                break;
+            default: throw new IOException("Неизвестный тип пакета");
+        }
     }
     private void buildPatch(){
         safe(()->{
