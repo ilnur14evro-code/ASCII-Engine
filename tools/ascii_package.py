@@ -1,4 +1,4 @@
-"""Shared ASCII Engine package format v1 helpers."""
+"""Shared ASCII Engine package formats v1 and v2 helpers."""
 import hashlib
 import json
 import pathlib
@@ -67,7 +67,7 @@ def write_package(source, output, kind, ident, version, extra=None, key=None, ke
         p = entries[name]
         data = p.read_bytes()
         index.append({"path": name, "size": len(data), "sha256": digest(data)})
-    manifest = {"schema": 1, "api": 1, "type": kind, "id": project_id(ident),
+    manifest = {"schema": 2, "format": "ascii-engine", "api": 1, "type": kind, "id": project_id(ident),
                 "version": version, "files": index}
     if extra is not None:
         manifest["extra"] = extra
@@ -103,7 +103,8 @@ def inspect(path, public_key=None):
             raise ValueError("Manifest too large")
         raw = z.read("package.json")
         m = json.loads(raw)
-        if m["schema"] != 1 or m["api"] != 1 or m["type"] not in TYPES:
+        if (m["schema"] not in (1, 2) or (m["schema"] == 2 and m.get("format") != "ascii-engine")
+                or m["api"] != 1 or m["type"] not in TYPES):
             raise ValueError("Unsupported package")
         project_id(m["id"])
         expected = {"package.json"}

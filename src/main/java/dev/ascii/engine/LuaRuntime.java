@@ -9,7 +9,7 @@ import java.util.*;
 
 public final class LuaRuntime {
     public final Globals globals=new Globals();
-    private final Path root; private int budget;
+    private final Path root; private int budget,checks;
     private final Set<String> loading=new HashSet<>();
     private final Map<String,LuaValue> modules=new HashMap<>();
     public LuaRuntime(Path root)throws IOException {
@@ -30,6 +30,24 @@ public final class LuaRuntime {
             String value=a.checkjstring(1);int count=a.checkint(2);
             if(count<0||(long)value.length()*count>1048576)throw new LuaError("Лимит строки");
             return rep.invoke(a);
+        }});
+        LuaValue format=strings.get("format"),gsub=strings.get("gsub");
+        strings.set("format",new VarArgFunction(){public Varargs invoke(Varargs a){
+            String fmt=a.checkjstring(1);
+            if(fmt.length()>4096||a.narg()>128)throw new LuaError("Лимит форматирования");
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("[0-9]+").matcher(fmt);
+            while(m.find())if(m.group().length()>4||Integer.parseInt(m.group())>4096)throw new LuaError("Лимит ширины");
+            Varargs result=format.invoke(a);
+            if(result.arg1().isstring()&&result.arg1().length()>1048576)throw new LuaError("Лимит строки");
+            return result;
+        }});
+        strings.set("gsub",new VarArgFunction(){public Varargs invoke(Varargs a){
+            String src=a.checkjstring(1),pattern=a.checkjstring(2);
+            if(src.length()>65536||pattern.length()>256)throw new LuaError("Лимит поиска");
+            LuaValue replacement=a.arg(3);
+            if(!replacement.isstring()||((long)src.length()+1)*Math.max(1,replacement.tojstring().length())>1048576)
+                throw new LuaError("Лимит замены");
+            return gsub.invoke(a);
         }});
         LuaValue tables=globals.get("table"),concat=tables.get("concat");
         tables.set("concat",new VarArgFunction(){public Varargs invoke(Varargs a){
@@ -58,10 +76,29 @@ public final class LuaRuntime {
         if(Files.size(p)>EngineFiles.TEXT_LIMIT)throw new IOException("Слишком большой сценарий");
         try(InputStream in=Files.newInputStream(p)){return globals.load(in,root.relativize(p).toString(),"t",globals);}
     }
-    public void start(String entry)throws IOException{budget=300000;compile(EngineFiles.resolve(root,entry)).call();}
+    public void start(String entry)throws IOException{budget=300000;compile(EngineFiles.resolve(root,entry)).call();checkHeap();}
     public Varargs call(String name,Varargs args) {
         LuaValue f=globals.get(name);if(f.isnil())return LuaValue.NONE;
-        budget=100000;return f.invoke(args);
+        budget=100000;Varargs result=f.invoke(args);if(++checks%30==0)checkHeap();return result;
+    }
+    // Bound the reachable global table graph. Closure upvalues and VM allocations
+    // are not included in this estimate, so this is not a process memory limit.
+    private void checkHeap(){
+        IdentityHashMap<LuaValue,Boolean> seen=new IdentityHashMap<>();
+        ArrayDeque<LuaValue> queue=new ArrayDeque<>();queue.add(globals);
+        long bytes=0;int entries=0;
+        while(!queue.isEmpty()){
+            LuaValue v=queue.removeFirst();if(seen.put(v,Boolean.TRUE)!=null)continue;
+            if(v.type()==LuaValue.TSTRING){bytes+=v.length();if(bytes>8L*1024*1024)throw new LuaError("Лимит данных Lua");}
+            if(!v.istable())continue;
+            LuaValue key=LuaValue.NIL;
+            while(true){
+                Varargs pair=v.next(key);key=pair.arg1();if(key.isnil())break;
+                if(++entries>32768)throw new LuaError("Лимит таблиц Lua");
+                if(key.istable()||key.type()==LuaValue.TSTRING)queue.addLast(key);
+                LuaValue val=pair.arg(2);if(val.istable()||val.type()==LuaValue.TSTRING)queue.addLast(val);
+            }
+        }
     }
     public void bind(String namespace,String name,Function fn){
         LuaValue table=globals.get(namespace);

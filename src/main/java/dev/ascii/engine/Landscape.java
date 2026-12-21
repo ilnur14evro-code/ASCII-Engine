@@ -227,7 +227,7 @@ public final class Landscape extends Activity implements GLSurfaceView.Renderer 
   if(scene!=null)scene.draw();
   glBindFramebuffer(GL_FRAMEBUFFER,0);glDisable(GL_DEPTH_TEST);glUseProgram(asciiProgram);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,sceneColor);
   glUniform1i(glGetUniformLocation(asciiProgram,"scene"),0);glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,tex);glUniform1i(glGetUniformLocation(asciiProgram,"atlas"),1);
-  glUniform2f(glGetUniformLocation(asciiProgram,"grid"),cols,rows);glUniform2f(glGetUniformLocation(asciiProgram,"viewport"),getWidth(),getHeight());glUniform3f(glGetUniformLocation(asciiProgram,"ink"),.82f,.92f,.86f);
+  glUniform2f(glGetUniformLocation(asciiProgram,"grid"),cols,rows);glUniform2f(glGetUniformLocation(asciiProgram,"viewport"),view.getWidth(),view.getHeight());glUniform3f(glGetUniformLocation(asciiProgram,"ink"),.82f,.92f,.86f);
   glBindBuffer(GL_ARRAY_BUFFER,quad);int pos=glGetAttribLocation(asciiProgram,"position");glEnableVertexAttribArray(pos);glVertexAttribPointer(pos,2,GL_FLOAT,false,8,0);glDrawArrays(GL_TRIANGLE_STRIP,0,4);glEnable(GL_DEPTH_TEST);
   hud(now);
  }

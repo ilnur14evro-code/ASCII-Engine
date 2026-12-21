@@ -48,7 +48,8 @@ public final class Packages {
             }
             byte[] raw=readSmall(zip,entries.remove("package.json"),1024*1024);
             JSONObject m=new JSONObject(new String(raw,StandardCharsets.UTF_8));
-            if(m.getInt("schema")!=1 || m.getInt("api")>ProjectManifest.API || m.getInt("api")<1)
+            int schema=m.getInt("schema");
+            if((schema!=1&&schema!=2) || (schema==2&&!"ascii-engine".equals(m.optString("format"))) || m.getInt("api")>ProjectManifest.API || m.getInt("api")<1)
                 throw new IOException("Несовместимый пакет");
             Info info=new Info(); info.type=ext(m.getString("type")); info.id=ProjectManifest.validId(m.getString("id"));
             info.version=m.getString("version"); info.manifest=m; info.contents=dest; info.bytes=total;
@@ -108,7 +109,7 @@ public final class Packages {
                 long n=Files.size(p); if(n>MAX_FILE || n>MAX_TOTAL-total) throw new IOException("Слишком большой проект"); total+=n;
                 index.put(new JSONObject().put("path",rel).put("size",n).put("sha256",EngineFiles.sha(p)));
             }
-            JSONObject manifest=new JSONObject().put("schema",1).put("api",ProjectManifest.API).put("type",type)
+            JSONObject manifest=new JSONObject().put("schema",2).put("format","ascii-engine").put("api",ProjectManifest.API).put("type",type)
                 .put("id",id).put("version",version).put("files",index);
             if(extra!=null) manifest.put("extra",extra);
             if(key!=null) manifest.put("keyId",ProjectManifest.validId(keyId));

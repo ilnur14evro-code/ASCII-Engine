@@ -21,9 +21,11 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private final Map<Integer,Integer> materials=new HashMap<>();
     private final Map<Integer,Vehicle> vehicles=new HashMap<>();
     private double rain,day=1;
+    private final float[] sky={0,0,0};private float clouds;
     private float[] groundCache;private int groundX,groundZ;private long groundRevision=-1;
     private final Map<Integer,SceneTools.Mesh> meshes=new HashMap<>();
     private final Map<Integer,Double> animations=new HashMap<>();
+    private final Animations tracks=new Animations();
     private double sun=1, fogStart=0; private boolean ground=false; private long seed;
     private final Paint paint=new Paint(); private final Map<Integer,PointF> touches=new LinkedHashMap<>();
     private final Map<String,MediaPlayer> audio=new HashMap<>();
@@ -183,6 +185,10 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("physics","material",a->{World.Body b=world.get(i(a,1));b.bounce=Math.max(0,Math.min(1,d(a,2)));b.friction=Math.max(0,d(a,3));return none();});
         lua.bind("physics","impulse",a->{World.Body b=world.get(i(a,1));b.vx+=d(a,2)/b.mass;b.vy+=d(a,3)/b.mass;b.vz+=d(a,4)/b.mass;return none();});
         lua.bind("particles","emit",a->{tools.emit(d(a,1),d(a,2),d(a,3),i(a,4),d(a,5),d(a,6));return none();});
+        lua.bind("animation","play",a->{try{
+            tracks.play(world,i(a,1),EngineFiles.resolve(root,a.checkjstring(2)),a.optboolean(3,true),a.optdouble(4,1));return none();
+        }catch(IOException|IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("animation","stop",a->{tracks.stop(world,i(a,1));return none();});
         lua.bind("animation","spin",a->{int id=i(a,1);world.get(id);animations.put(id,d(a,2));return none();});
         lua.bind("time","start",a->{tools.timer(a.checkjstring(1));return none();});
         lua.bind("time","timer",a->num(tools.time(a.checkjstring(1))));
@@ -202,9 +208,10 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("graphics","colorMode",a->{color=a.checkboolean(1);return none();});
         lua.bind("camera","set",a->{camX=d(a,1);camY=d(a,2);camZ=d(a,3);yaw=a.optdouble(4,0);pitch=a.optdouble(5,0);return none();});
         lua.bind("camera","fov",a->{fov=Math.max(20,Math.min(120,d(a,1)));return none();});
-        lua.bind("scene","clear",a->{world.clear();meshes.clear();animations.clear();vehicles.clear();materials.clear();return none();});
+        lua.bind("scene","clear",a->{world.clear();meshes.clear();animations.clear();tracks.clear();vehicles.clear();materials.clear();return none();});
         lua.bind("entity","sphere",a->{World.Body b=world.add(d(a,1),d(a,2),d(a,3),d(a,4));return num(b.id);});
-        lua.bind("entity","remove",a->{world.remove(i(a,1));return none();});
+        lua.bind("entity","remove",a->{int id=i(a,1);tracks.stop(world,id);world.remove(id);
+            meshes.remove(id);materials.remove(id);animations.remove(id);vehicles.remove(id);return none();});
         lua.bind("entity","position",a->{World.Body b=world.get(i(a,1));if(a.narg()>=4){b.x=d(a,2);b.y=d(a,3);b.z=d(a,4);}return LuaValue.varargsOf(new LuaValue[]{num(b.x),num(b.y),num(b.z)});});
         lua.bind("physics","velocity",a->{World.Body b=world.get(i(a,1));b.vx=d(a,2);b.vy=d(a,3);b.vz=d(a,4);return none();});
         lua.bind("physics","body",a->{World.Body b=world.get(i(a,1));b.mass=Math.max(.001,d(a,2));b.dynamic=a.optboolean(3,true);b.trigger=a.optboolean(4,false);return none();});
@@ -214,6 +221,11 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("world","tile",a->num(terrain.height(i(a,1),i(a,2))));
         lua.bind("world","setHeight",a->{terrain.set(i(a,1),i(a,2),d(a,3));return none();});
         lua.bind("world","biome",a->str(terrain.biome(i(a,1),i(a,2))));
+        lua.bind("scene","sky",a->{
+            // New arrays keep submitted GPU frames immutable.
+            for(int j=0;j<3;j++)sky[j]=(float)Math.max(0,Math.min(1,d(a,j+1)));
+            clouds=(float)Math.max(0,Math.min(1,a.optdouble(4,0)));return none();
+        });
         lua.bind("scene","weather",a->{rain=Math.max(0,Math.min(1,d(a,1)));return none();});
         lua.bind("scene","daylight",a->{day=Math.max(0,Math.min(1,d(a,1)));return none();});
         lua.bind("physics","vehicle",a->{int id=i(a,1);world.get(id);vehicles.put(id,new Vehicle(id));return num(id);});
@@ -238,12 +250,12 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         }catch(IOException e){throw new LuaError(e.toString());}});
         lua.bind("resources","read",a->{try{return str(EngineFiles.read(EngineFiles.resolve(root,a.checkjstring(1))));}catch(IOException e){throw new LuaError(e.toString());}});
         lua.bind("audio","play",a->{String name=a.checkjstring(1);try{
-            Path p=EngineFiles.resolve(root,name);MediaPlayer old=audio.remove(name);if(old!=null)old.release();
+            Path p=EngineFiles.resolve(root,name);MediaPlayer old=audio.remove(name);readyAudio.remove(name);if(old!=null)old.release();
             MediaPlayer m=new MediaPlayer();try{m.setDataSource(p.toString());m.setLooping(a.optboolean(2,false));audio.put(name,m);
                 m.setOnPreparedListener(player->{if(audio.get(name)!=player)return;readyAudio.add(name);if(!paused&&!dead)player.start();});
                 m.setOnCompletionListener(player->{if(audio.get(name)==player){audio.remove(name);readyAudio.remove(name);soundPositions.remove(name);player.release();}});
                 m.prepareAsync();}
-            catch(Exception e){m.release();throw e;}return LuaValue.TRUE;
+            catch(Exception e){audio.remove(name);readyAudio.remove(name);m.release();throw e;}return LuaValue.TRUE;
         }catch(Exception e){throw new LuaError(e.toString());}});
         lua.bind("audio","stop",a->{MediaPlayer p=audio.remove(a.checkjstring(1));if(p!=null)p.release();readyAudio.remove(a.checkjstring(1));soundPositions.remove(a.checkjstring(1));return none();});
         lua.bind("audio","position",a->{soundPositions.put(a.checkjstring(1),new double[]{d(a,2),d(a,3),d(a,4),a.optdouble(5,20)});return none();});
@@ -271,7 +283,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             SceneTools.Mesh mesh=meshes.get(b.id);if(mesh==null)batch.sphere(b);else batch.mesh(b,mesh);
         }
         batch.material(-1);for(SceneTools.Particle p:tools.particles())batch.particle(p);
-        return new GlyphSurface.Scene(batch.finish(),camX,camY,camZ,yaw,pitch,fov,fog,sun*day,ramp,textures.pixels());
+        return new GlyphSurface.Scene(batch.finish(),camX,camY,camZ,yaw,pitch,fov,fog,sun*day,ramp,textures.pixels(),sky.clone(),(float)elapsed,clouds);
     }
     @Override public void doFrame(long now){
         if(dead||paused)return;
@@ -285,7 +297,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             while(accum>=1.0/60){
                 Iterator<Map.Entry<Integer,Vehicle>> vi=vehicles.entrySet().iterator();
                 while(vi.hasNext()){Vehicle v=vi.next().getValue();try{v.step(world,terrain,ground);}catch(IllegalArgumentException e){vi.remove();}}
-                world.step(1.0/60);tools.step(1.0/60);
+                tracks.step(world,1.0/60);world.step(1.0/60);tools.step(1.0/60);
                 for(Map.Entry<Integer,Double> anim:animations.entrySet())try{world.get(anim.getKey()).yaw+=anim.getValue()/60;}catch(IllegalArgumentException ignored){}
                 lua.call("fixedUpdate",num(1.0/60));accum-=1.0/60;}
             lua.call("update",num(dt));

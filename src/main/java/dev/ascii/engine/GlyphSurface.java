@@ -11,31 +11,36 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
     private static final String VERT=
         "attribute vec2 pos; varying vec2 uv; void main(){ uv=vec2(pos.x*.5+.5, .5-pos.y*.5); gl_Position=vec4(pos,0.,1.); }";
     private static final String FRAG=
-        "precision highp float; varying vec2 uv; uniform sampler2D cells,ink,atlas,world,ramp; uniform vec2 grid;" +
-        "uniform float colored,encode;" +
+        "precision highp float; varying vec2 uv; uniform sampler2D cells,ink,atlas,world,ramp,history; uniform vec2 grid;" +
+        "uniform float colored,encode,historyValid;" +
         "float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}" +
         "void main(){ vec2 p=min(uv*grid,grid-vec2(.0001)); vec2 cell=floor(p); vec2 at=(cell+.5)/grid;" +
-        "float glyph=floor(texture2D(cells,at).r*255.+.5); vec3 color=texture2D(ink,at).rgb;" +
+        "float glyph=floor(texture2D(cells,at).r*255.+.5); vec3 color=texture2D(ink,at).rgb;float l=0.;" +
         "if(glyph>254.){vec2 q=vec2(at.x,1.-at.y);vec2 stepv=vec2(.3)/grid;" +
-        "vec3 base=texture2D(world,q).rgb;float l=lum(base);" +
+        "vec3 base=texture2D(world,q).rgb;l=lum(base);" +
         "float a=lum(texture2D(world,q+vec2(stepv.x,0.)).rgb),b=lum(texture2D(world,q-vec2(stepv.x,0.)).rgb);" +
         "float c=lum(texture2D(world,q+vec2(0.,stepv.y)).rgb),d=lum(texture2D(world,q-vec2(0.,stepv.y)).rgb);" +
         "float da=texture2D(world,q+vec2(stepv.x,0.)).a,db=texture2D(world,q-vec2(stepv.x,0.)).a;" +
         "float dc=texture2D(world,q+vec2(0.,stepv.y)).a,dd=texture2D(world,q-vec2(0.,stepv.y)).a;" +
         "l=(l*2.+a+b+c+d)/6.;l=clamp(l+min(.18,(abs(a-b)+abs(c-d))*.22)+min(.1,(abs(da-db)+abs(dc-dd))*.3),0.,1.);" +
+        "if(encode>1.5&&historyValid>.5){float prev=texture2D(history,q).r;if(abs(l-prev)<.08)l=mix(prev,l,.35);}" +
         "glyph=floor(texture2D(ramp,vec2((floor(l*255.)+.5)/256.,.5)).r*255.+.5);" +
+        "if(encode<1.5&&historyValid>.5)glyph=floor(texture2D(history,q).g*255.+.5);" +
         "color=colored>.5?base:vec3(.8667);}" +
+        "if(encode>1.5){gl_FragColor=vec4(l,glyph/255.,0.,1.);return;}" +
         "if(encode>.5){gl_FragColor=vec4(glyph/255.,0.,0.,1.);return;}" +
         "vec2 tile=vec2(mod(glyph,16.),floor(glyph/16.));vec2 local=clamp(fract(p),vec2(.001),vec2(.999));" +
         "float alpha=texture2D(atlas,(tile+local)/vec2(16.,6.)).a;gl_FragColor=vec4(color*alpha,1.);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final GpuWorld world=new GpuWorld();
-    private int program,pos,gridLoc,colorLoc,encodeLoc;private final int[] textures=new int[5];
+    private int program,pos,gridLoc,colorLoc,encodeLoc,historyValidLoc;
+    private final int[] historyTex=new int[2],historyFb=new int[2];
+    private int historyW,historyH,historyIndex;private Frame historyFrame;private final int[] textures=new int[5];
     private int width=1,height=1;
     public static final class Scene {
-        final float[] vertices;final byte[] atlas;final double x,y,z,yaw,pitch,fov,fog,light;final String ramp;
-        public Scene(float[] vertices,double x,double y,double z,double yaw,double pitch,double fov,double fog,double light,String ramp,byte[] atlas){
-            this.atlas=atlas;this.vertices=vertices;this.x=x;this.y=y;this.z=z;this.yaw=yaw;this.pitch=pitch;this.fov=fov;this.fog=fog;this.light=light;this.ramp=ramp;
+        final float[] vertices,sky;final float clock,clouds;final byte[] atlas;final double x,y,z,yaw,pitch,fov,fog,light;final String ramp;
+        public Scene(float[] vertices,double x,double y,double z,double yaw,double pitch,double fov,double fog,double light,String ramp,byte[] atlas,float[] sky,float clock,float clouds){
+            this.sky=sky;this.clock=clock;this.clouds=clouds;this.atlas=atlas;this.vertices=vertices;this.x=x;this.y=y;this.z=z;this.yaw=yaw;this.pitch=pitch;this.fov=fov;this.fog=fog;this.light=light;this.ramp=ramp;
         }
     }
     private static final class Frame {
@@ -77,7 +82,9 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         glDeleteShader(v);glDeleteShader(f);if(ok[0]==0)throw new IllegalStateException(glGetProgramInfoLog(program));
         glUseProgram(program);pos=glGetAttribLocation(program,"pos");gridLoc=glGetUniformLocation(program,"grid");
         colorLoc=glGetUniformLocation(program,"colored");encodeLoc=glGetUniformLocation(program,"encode");
+        historyValidLoc=glGetUniformLocation(program,"historyValid");
         String[] names={"cells","ink","atlas","world","ramp"};
+        glUniform1i(glGetUniformLocation(program,"history"),7);
         for(int i=0;i<names.length;i++)glUniform1i(glGetUniformLocation(program,names[i]),i);
         glGenTextures(5,textures,0);for(int i=0;i<5;i++)texture(i,i==2||i==3?GL_LINEAR:GL_NEAREST);
         Bitmap b=Bitmap.createBitmap(16*32,6*64,Bitmap.Config.ARGB_8888);
@@ -86,7 +93,8 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         float baseline=32-(p.ascent()+p.descent())/2;
         for(int i=0;i<95;i++)canvas.drawText(String.valueOf((char)(i+32)),(i%16)*32+16,(i/16)*64+baseline,p);
         texture(2,GL_LINEAR);GLUtils.texImage2D(GL_TEXTURE_2D,0,b,0);b.recycle();
-        world.create();uploaded=null;
+        glGenTextures(2,historyTex,0);glGenFramebuffers(2,historyFb,0);
+        historyW=historyH=0;historyFrame=null;world.create();uploaded=null;
     }
     public void onSurfaceChanged(javax.microedition.khronos.opengles.GL10 unused,int w,int h){width=w;height=h;glViewport(0,0,w,h);}
     private ByteBuffer buffer(ByteBuffer b,byte[] bytes){
@@ -96,7 +104,7 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
     private void prepare(Frame frame){
         Scene sc=frame.scene;
         int tex=world.render(sc.vertices,sc.x,sc.y,sc.z,sc.yaw,sc.pitch,sc.fov,sc.fog,sc.light,
-            Math.max(32,frame.w*4),Math.max(32,frame.h*8),width,height,sc.atlas);
+            Math.max(32,frame.w*4),Math.max(32,frame.h*8),width,height,sc.atlas,sc.sky,sc.clock,sc.clouds);
         glUseProgram(program);texture(3,GL_LINEAR);glBindTexture(GL_TEXTURE_2D,tex);
         if(uploaded!=frame){
             glyphBuffer=buffer(glyphBuffer,frame.glyph);colorBuffer=buffer(colorBuffer,frame.color);
@@ -112,6 +120,37 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
             uploaded=frame;
         }
         glUniform2f(gridLoc,frame.w,frame.h);glUniform1f(colorLoc,frame.colored?1:0);
+        updateHistory(frame);
+    }
+    private void updateHistory(Frame frame){
+        if(historyFrame==frame){
+            glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,historyTex[historyIndex]);
+            glUniform1f(historyValidLoc,1);return;
+        }
+        boolean valid=historyW==frame.w&&historyH==frame.h&&historyFrame!=null;
+        if(historyW!=frame.w||historyH!=frame.h){
+            historyW=frame.w;historyH=frame.h;
+            for(int i=0;i<2;i++){
+                glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,historyTex[i]);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,historyW,historyH,0,GL_RGBA,GL_UNSIGNED_BYTE,null);
+                glBindFramebuffer(GL_FRAMEBUFFER,historyFb[i]);
+                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,historyTex[i],0);
+                if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
+                    throw new IllegalStateException("History framebuffer");
+            }
+        }
+        int next=1-historyIndex;
+        glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,historyTex[historyIndex]);
+        glBindFramebuffer(GL_FRAMEBUFFER,historyFb[next]);glViewport(0,0,frame.w,frame.h);
+        glDisable(GL_DITHER);glUniform1f(historyValidLoc,valid?1:0);glUniform1f(encodeLoc,2);quad();
+        glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,width,height);glEnable(GL_DITHER);
+        historyIndex=next;historyFrame=frame;
+        glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,historyTex[historyIndex]);
+        glUniform1f(historyValidLoc,1);glUniform1f(encodeLoc,0);
     }
     private void quad(){
         quad.position(0);glEnableVertexAttribArray(pos);glVertexAttribPointer(pos,2,GL_FLOAT,false,0,quad);

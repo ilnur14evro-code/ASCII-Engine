@@ -5,7 +5,7 @@ import java.util.*;
 
 public final class GlyphDensity {
     public static String measure(){
-        Bitmap bitmap=Bitmap.createBitmap(32,64,Bitmap.Config_ARGB_8888);
+        Bitmap bitmap=Bitmap.createBitmap(32,64,Bitmap.Config.ARGB_8888);
         Canvas c=new Canvas(bitmap);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setTypeface(Typeface.MONOSPACE);p.setTextSize(44);p.setTextAlign(Paint.Align.CENTER);p.setColor(Color.WHITE);
         float baseline=32-(p.ascent()+p.descent())/2;

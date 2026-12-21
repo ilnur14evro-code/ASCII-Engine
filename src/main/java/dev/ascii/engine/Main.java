@@ -479,7 +479,10 @@ public class Main extends Activity {
     }
     private void buildGame(Path p)throws Exception{
         flush();ProjectManifest m=ProjectManifest.read(p);Path out=EngineFiles.resolve(fs.dir("exports"),UUID.randomUUID()+".agame");
-        background("Сборка",()->compiler.build(p,out,packages),()->export(out,m.title+".agame"));
+        background("Сборка",()->compiler.build(p,out,packages),()->
+            choose("Игра собрана",Arrays.asList("Установить в библиотеку","Экспортировать .agame"),n->{
+                if(n==0)inspect(out);else export(out,m.title+".agame");
+            }));
     }
     private void packExport(Path p,String type)throws Exception{
         flush();ProjectManifest m=ProjectManifest.read(p);Path out=EngineFiles.resolve(fs.dir("exports"),UUID.randomUUID()+"."+type);

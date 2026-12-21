@@ -15,21 +15,31 @@ public final class Saves {
         if(data.length()>EngineFiles.TEXT_LIMIT)throw new IOException("Сохранение слишком велико");
         Path p=slot(id,slot);
         try {
-            JSONObject j=new JSONObject().put("schema",1).put("game",id).put("slot",slot)
+            JSONObject j=new JSONObject().put("schema",2).put("encoding","utf-8").put("game",id).put("slot",slot)
                 .put("time",System.currentTimeMillis()).put("data",data);
             Path tmp=Files.createTempFile(fs.dir("temporary"),"hash-",".txt");
             try{EngineFiles.text(tmp,data);j.put("sha256",EngineFiles.sha(tmp));}finally{Files.deleteIfExists(tmp);}
-            if(Files.exists(p)) EngineFiles.copy(p,EngineFiles.resolve(fs.dir("backups"),"save-"+id+"-"+slot+"-"+System.currentTimeMillis()+".json"));
+            if(j.toString().getBytes("UTF-8").length>EngineFiles.TEXT_LIMIT)throw new IOException("Сохранение слишком велико");
+            if(Files.exists(p)){
+                try {
+                    JSONObject prior=new JSONObject(EngineFiles.read(p));
+                    if(prior.optInt("schema")==2&&data.equals(prior.optString("data"))&&j.optString("sha256").equals(prior.optString("sha256")))return;
+                } catch(JSONException|IOException ignored) {}
+                EngineFiles.copy(p,EngineFiles.resolve(fs.dir("backups"),"save-"+id+"-"+slot+"-"+System.currentTimeMillis()+".json"));
+            }
             EngineFiles.text(p,j.toString());
         }catch(JSONException e){throw new IOException(e);}
     }
     public String load(String id,String slot)throws IOException {
         try {
             JSONObject j=new JSONObject(EngineFiles.read(slot(id,slot)));
-            if(j.getInt("schema")!=1 || !id.equals(j.getString("game")) || !slot.equals(j.getString("slot")))throw new IOException("Несовместимое сохранение");
+            int schema=j.getInt("schema");
+            if((schema!=1&&schema!=2) || (schema==2&&!"utf-8".equals(j.optString("encoding"))) || !id.equals(j.getString("game")) || !slot.equals(j.getString("slot")))throw new IOException("Несовместимое сохранение");
             String data=j.getString("data"); Path tmp=Files.createTempFile(fs.dir("temporary"),"hash-",".txt");
             try {EngineFiles.text(tmp,data);if(!EngineFiles.sha(tmp).equals(j.getString("sha256")))throw new IOException("Повреждено сохранение");}
-            finally{Files.deleteIfExists(tmp);} return data;
+            finally{Files.deleteIfExists(tmp);}
+            if(schema==1)save(id,slot,data);
+            return data;
         }catch(JSONException e){throw new IOException(e);}
     }
     public List<String> list(String id)throws IOException {
@@ -53,7 +63,7 @@ public final class Saves {
         if(!p.getParent().equals(base)||Files.isSymbolicLink(p))throw new IOException("Недопустимый путь");
         try{
             JSONObject j=new JSONObject(EngineFiles.read(p));
-            if(!id.equals(j.getString("game"))||j.getInt("schema")!=1)throw new IOException("Другое сохранение");
+            if(!id.equals(j.getString("game"))||(j.getInt("schema")!=1&&j.getInt("schema")!=2))throw new IOException("Другое сохранение");
             String data=j.getString("data");Path tmp=Files.createTempFile(fs.dir("temporary"),"hash-",".txt");
             try{EngineFiles.text(tmp,data);if(!EngineFiles.sha(tmp).equals(j.getString("sha256")))throw new IOException("Повреждено сохранение");}
             finally{Files.deleteIfExists(tmp);}
@@ -68,7 +78,7 @@ public final class Saves {
     public void importSave(Path content,String id)throws IOException {
         try {
             JSONObject j=new JSONObject(EngineFiles.read(EngineFiles.resolve(content,"save.json")));
-            if(!id.equals(j.getString("game")) || j.getInt("schema")!=1)throw new IOException("Другая игра");
+            if(!id.equals(j.getString("game")) || (j.getInt("schema")!=1&&j.getInt("schema")!=2))throw new IOException("Другая игра");
             String slot=j.getString("slot"),data=j.getString("data");
             Path tmp=Files.createTempFile(fs.dir("temporary"),"hash-",".txt");
             try{EngineFiles.text(tmp,data);if(!EngineFiles.sha(tmp).equals(j.getString("sha256")))throw new IOException("Повреждено сохранение");}

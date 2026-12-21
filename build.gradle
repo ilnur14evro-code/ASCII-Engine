@@ -11,3 +11,8 @@ android {
  }
 }
 dependencies { implementation 'org.luaj:luaj-jse:3.0.1' }
+
+dependencies {
+ testImplementation 'junit:junit:4.13.2'
+ testImplementation 'org.json:json:20240303'
+}
