@@ -24,6 +24,13 @@ public class IntegrationTest {
         EngineFiles.text(root.resolve("loop.lua"),"while true do end");
         try{lua.start("loop.lua");fail();}catch(LuaError expected){}
     }
+    @Test public void projectManifestMigratesLegacySchema()throws Exception {
+        String legacy="{\"schema\":1,\"api\":1,\"id\":\"test\",\"title\":\"Test\",\"version\":\"1.0\",\"entry\":\"main.lua\"}";
+        ProjectManifest m=ProjectManifest.parse(legacy);
+        m.save(root);
+        assertEquals(2,new org.json.JSONObject(EngineFiles.read(root.resolve("manifest.json"))).getInt("schema"));
+        assertEquals("test",ProjectManifest.read(root).id);
+    }
     @Test public void animationInterpolatesAndRestoresPhysics()throws Exception {
         World world=new World();World.Body b=world.add(0,1,0,1);
         Path clip=root.resolve("clip.json");

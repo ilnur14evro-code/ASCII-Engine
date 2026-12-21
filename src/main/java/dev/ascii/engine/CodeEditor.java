@@ -81,18 +81,23 @@ public final class CodeEditor extends EditText {
         if(base==null)return null;
         return new android.view.inputmethod.InputConnectionWrapper(base,false){
             @Override public boolean commitText(CharSequence text,int cursor){
+                if(text!=null&&"\n".contentEquals(text)){newline();return true;}
                 if(text!=null&&text.length()==1&&"([{'".indexOf(text.charAt(0))>=0){insert(text.toString());return true;}
                 return super.commitText(text,cursor);
             }
         };
     }
+    private void newline(){
+        int p=Math.max(0,getSelectionStart());String s=getText().toString();
+        int start=s.lastIndexOf('\n',Math.max(0,p-1))+1,end=start;
+        while(end<p&&(s.charAt(end)==' '||s.charAt(end)=='\t'))end++;
+        String indent=s.substring(start,end),before=s.substring(start,p).trim();
+        if(before.endsWith("then")||before.endsWith("do")||before.endsWith("function()"))indent+="  ";
+        insert("\n"+indent);
+    }
     @Override public boolean onKeyDown(int key,KeyEvent e){
-        if(key==KeyEvent.KEYCODE_ENTER && getSelectionStart()>=0){
-            String s=getText().toString();int p=getSelectionStart(),start=s.lastIndexOf('\n',Math.max(0,p-1))+1,end=start;
-            while(end<p&&(s.charAt(end)==' '||s.charAt(end)=='\t'))end++;
-            String indent=s.substring(start,end);if(s.substring(start,p).trim().endsWith("then")||s.substring(start,p).trim().endsWith("do"))indent+="  ";
-            insert("\n"+indent);return true;
-        }return super.onKeyDown(key,e);
+        if(key==KeyEvent.KEYCODE_ENTER && getSelectionStart()>=0){newline();return true;}
+        return super.onKeyDown(key,e);
     }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);Layout l=getLayout();if(l==null)return;

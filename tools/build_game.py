@@ -13,7 +13,8 @@ def main():
     p.add_argument("--key-id")
     a = p.parse_args()
     m = json.loads((a.project / "manifest.json").read_text(encoding="utf-8"))
-    if m["schema"] != 1 or m["api"] != 1 or not (a.project / relative(m["entry"])).is_file():
+    if (m["schema"] not in (1, 2) or (m["schema"] == 2 and m.get("format") != "ascii-engine-project")
+            or m["api"] != 1 or not (a.project / relative(m["entry"])).is_file()):
         raise ValueError("Invalid project manifest")
     write_package(a.project, a.output, a.type, m["id"], m["version"], key=a.key, key_id=a.key_id)
 

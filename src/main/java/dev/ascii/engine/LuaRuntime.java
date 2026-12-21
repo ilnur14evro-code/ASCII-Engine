@@ -9,7 +9,7 @@ import java.util.*;
 
 public final class LuaRuntime {
     public final Globals globals=new Globals();
-    private final Path root; private int budget,checks;
+    private final Path root; private int budget,checks; private long deadline;
     private final Set<String> loading=new HashSet<>();
     private final Map<String,LuaValue> modules=new HashMap<>();
     public LuaRuntime(Path root)throws IOException {
@@ -19,6 +19,7 @@ public final class LuaRuntime {
         globals.load(new DebugLib(){
             @Override public void onInstruction(int pc,Varargs v,int top){
                 if(--budget<0)throw new LuaError("Превышен лимит инструкций");
+                if((budget&1023)==0 && System.nanoTime()>deadline)throw new LuaError("Превышен лимит времени Lua");
                 super.onInstruction(pc,v,top);
             }
         });
@@ -76,10 +77,13 @@ public final class LuaRuntime {
         if(Files.size(p)>EngineFiles.TEXT_LIMIT)throw new IOException("Слишком большой сценарий");
         try(InputStream in=Files.newInputStream(p)){return globals.load(in,root.relativize(p).toString(),"t",globals);}
     }
-    public void start(String entry)throws IOException{budget=300000;compile(EngineFiles.resolve(root,entry)).call();checkHeap();}
+    private void begin(int instructions,long millis){
+        budget=instructions;deadline=System.nanoTime()+millis*1_000_000L;
+    }
+    public void start(String entry)throws IOException{begin(300000,500);compile(EngineFiles.resolve(root,entry)).call();checkHeap();}
     public Varargs call(String name,Varargs args) {
         LuaValue f=globals.get(name);if(f.isnil())return LuaValue.NONE;
-        budget=100000;Varargs result=f.invoke(args);if(++checks%30==0)checkHeap();return result;
+        begin(100000,40);Varargs result=f.invoke(args);if(++checks%30==0)checkHeap();return result;
     }
     // Bound the reachable global table graph. Closure upvalues and VM allocations
     // are not included in this estimate, so this is not a process memory limit.
@@ -108,7 +112,7 @@ public final class LuaRuntime {
     public interface Function { Varargs invoke(Varargs args); }
     public String evaluate(String source){
         if(source.length()>131072)throw new LuaError("Слишком длинная команда");
-        budget=100000;LuaValue chunk;
+        begin(100000,250);LuaValue chunk;
         try{chunk=globals.load("return "+source,"console");}
         catch(LuaError e){chunk=globals.load(source,"console");}
         return chunk.call().tojstring();

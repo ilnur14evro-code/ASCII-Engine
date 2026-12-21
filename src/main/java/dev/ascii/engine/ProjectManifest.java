@@ -6,11 +6,11 @@ import java.nio.file.*;
 import java.util.*;
 
 public final class ProjectManifest {
-    public static final int SCHEMA=1, API=1;
+    public static final int SCHEMA=2, API=1;
     public String id=UUID.randomUUID().toString(), title="Новый проект", author="", description="", version="1.0.0", entry="main.lua";
     public int api=API;
     public JSONObject json() throws JSONException {
-        return new JSONObject().put("schema",SCHEMA).put("id",id).put("title",title).put("author",author)
+        return new JSONObject().put("schema",SCHEMA).put("format","ascii-engine-project").put("id",id).put("title",title).put("author",author)
             .put("description",description).put("version",version).put("entry",entry).put("api",api);
     }
     public static String validId(String id) throws IOException {
@@ -20,7 +20,9 @@ public final class ProjectManifest {
     public static ProjectManifest parse(String s) throws IOException {
         try {
             JSONObject j=new JSONObject(s);
-            if(j.getInt("schema")!=SCHEMA) throw new IOException("Неизвестная версия манифеста");
+            int schema=j.getInt("schema");
+            if((schema!=1&&schema!=SCHEMA)||(schema==SCHEMA&&!"ascii-engine-project".equals(j.optString("format"))))
+                throw new IOException("Неизвестная версия манифеста");
             ProjectManifest m=new ProjectManifest(); m.id=validId(j.getString("id")); m.title=j.getString("title");
             m.author=j.optString("author",""); m.description=j.optString("description",""); m.version=j.getString("version");
             m.entry=j.getString("entry"); EngineFiles.resolve(Paths.get("/entry"),m.entry);
