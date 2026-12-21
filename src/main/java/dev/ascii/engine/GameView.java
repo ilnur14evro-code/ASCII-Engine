@@ -37,7 +37,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private final TouchControls controls;
     private long downTime,lastTap;private float downX,downY,lastTapX,lastTapY,pinch;private String gesture="";
     private int w=100,h=50; private char[] cells; private int[] colors; private double[] depth;
-    private String ramp=" .,:;irsXA253hMHGS#9B&@"; private boolean color=false,paused,dead;
+    private String ramp=" .,:;irsXA253hMHGS#9B&@"; private boolean color=true,paused,dead;
     private double camX,camY=2,camZ=-5,yaw,pitch,fov=70,elapsed,accum,fog=80;
     private long last; private int fps,frames; private long stamp; private final Handler handler=new Handler(Looper.getMainLooper());
     public interface Failure {void failed(Exception e);}
