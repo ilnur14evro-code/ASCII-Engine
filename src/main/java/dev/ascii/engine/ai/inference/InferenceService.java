@@ -8,7 +8,8 @@ import java.util.concurrent.ExecutorService;
 
 /** Bound, private process. Only the worker touches the backend lifecycle. */
 public final class InferenceService extends Service {
-    public static final int OPEN=1, CHECK=2, CANCEL=3, CLOSE=4, LOAD=5, UNLOAD=6;
+    public static final int OPEN=1, CHECK=2, CANCEL=3, CLOSE=4, LOAD=5, UNLOAD=6, DELETE=7;
+    private String loaded;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private final Messenger port = new Messenger(new Handler(Looper.getMainLooper(), this::receive));
@@ -44,7 +45,7 @@ public final class InferenceService extends Service {
         if (to == null) return true;
         int op = msg.what, passes = msg.arg1;
         long id = msg.getData().getLong("requestId");
-        if (dead || id <= 0 || op < OPEN || op > UNLOAD) {
+        if (dead || id <= 0 || op < OPEN || op > DELETE) {
             reply(to, op, id, -1); return true;
         }
         if (owner == null && op == OPEN && !closing) {
@@ -85,8 +86,16 @@ public final class InferenceService extends Service {
                     armed = id;
                     try {
                         if (stopped == id) result = -4;
-                        else if (op == LOAD) result = load(key, id, info);
-                        else if (op == UNLOAD) result = NativeBridge.unload(session);
+                        else if (op == DELETE) {
+                            if(key==null || !key.matches("[0-9a-f]{64}")) result=-1;
+                            else if(key.equals(loaded)) result=-2;
+                            else result=new java.io.File(getFilesDir(),"ai/models/"+key).delete()?0:-3;
+                        }
+                        else if (op == LOAD) {
+                            result = load(key, id, info);
+                            if(result==0) loaded=key;
+                        }
+                        else if (op == UNLOAD) { result = NativeBridge.unload(session); if(result==0) loaded=null; }
                         else result = NativeBridge.check(session, id, passes);
                     } finally {
                         NativeBridge.cancel(id);
@@ -105,6 +114,7 @@ public final class InferenceService extends Service {
             if (op == LOAD && rc == 0 && status == -4) {
                 WORK.execute(() -> {
                     NativeBridge.unload(session);
+                    loaded=null;
                     reply(to, op, id, -4);
                 });
                 return;
@@ -140,6 +150,7 @@ public final class InferenceService extends Service {
         stop(pending);
         WORK.execute(() -> {
             closeStatus = session == 0 ? 0 : NativeBridge.close(session);
+            loaded=null;
             session = 0;
             MAIN.post(() -> {
                 if (owner != null) owner.unlinkToDeath(death, 0);

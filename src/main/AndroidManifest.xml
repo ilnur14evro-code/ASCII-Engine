@@ -21,5 +21,6 @@
             </intent-filter>
         </activity>
         <activity android:name="dev.ascii.engine.ai.inference.ImportActivity" android:exported="false" android:process=":modelimport" android:configChanges="orientation|screenSize|keyboardHidden"/>
+    <activity android:name="dev.ascii.engine.ai.inference.ModelsActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
     </application>
 </manifest>
