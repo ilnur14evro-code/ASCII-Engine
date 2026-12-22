@@ -28,6 +28,8 @@ public class Main extends Activity {
     private Runnable pending,draftTask; private GameView game; private String gameId,returnScreen; private boolean playingProject; private Path gamePath,mounted; private long played;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private PrivateKey signingKey; private String signingId;
+    private int gameUiFlags;
+    private TextView editorStatus;
     private static final int OPEN_PACKAGE=10,IMPORT_RESOURCE=11,EXPORT=12,TRUST_KEY=13,SIGN_KEY=14;
     interface Action {void run() throws Exception;}
     interface Choice {void choose(int index)throws Exception;}
@@ -96,6 +98,14 @@ public class Main extends Activity {
     private TextView label(String t,int size){TextView v=new TextView(this);v.setText(t);v.setTextSize(size);v.setTextColor(0xffe1e4e9);return v;}
     private Button makeButton(String t,Action a){
         Button b=new Button(this);b.setText(t);b.setAllCaps(false);b.setTextColor(0xffe1e4e9);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xff303640);bg.setCornerRadius(dp(10));
+        android.graphics.drawable.StateListDrawable states=new android.graphics.drawable.StateListDrawable();
+        android.graphics.drawable.GradientDrawable pressed=new android.graphics.drawable.GradientDrawable();
+        pressed.setColor(0xff466879);pressed.setCornerRadius(dp(10));
+        states.addState(new int[]{android.R.attr.state_pressed},pressed);states.addState(new int[]{},bg);
+        b.setBackgroundTintList(null);b.setBackground(states);b.setMinHeight(dp(44));b.setMinimumHeight(dp(44));
+        b.setPadding(dp(8),dp(4),dp(8),dp(4));
         b.setOnClickListener(v->safe(a));return b;
     }
     private void content(){
@@ -107,7 +117,7 @@ public class Main extends Activity {
     private void show(String dest){
         safe(()->{
             flush();editor=null;
-            screen=dest;base(dest.equals("editor")?"Редактор Lua":"ASCII ENGINE",true);content();
+            screen=dest;base(dest.equals("editor")?"Редактор Lua":"ASCII ENGINE",!dest.equals("editor"));content();
             switch(dest){
                 case "home":homePage();break;
                 case "tools":
@@ -243,9 +253,21 @@ public class Main extends Activity {
         catch(Exception e){if(mounted!=null){EngineFiles.delete(mounted);mounted=null;}throw e;}
         gameId=dataId;gamePath=p;returnScreen=screen;played=SystemClock.elapsedRealtime();
         FrameLayout f=new FrameLayout(this);f.setBackgroundColor(0xff000000);f.addView(game);
-        Button exit=makeButton("Меню",this::gameMenu);exit.setAlpha(.65f);
-        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);f.addView(exit,lp);
-        setContentView(f);game.requestFocus();
+        Button exit=makeButton("Меню",this::gameMenu);
+        exit.setContentDescription("Меню игры");
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END);
+        lp.setMargins(0,dp(8),dp(8),0);f.addView(exit,lp);
+        gameUiFlags=getWindow().getDecorView().getSystemUiVisibility();
+        immersiveGame();setContentView(f);game.requestFocus();
+    }
+    private void immersiveGame(){
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            |View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            |View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            |View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);if(focused&&game!=null)immersiveGame();
     }
     private void gameMenu(){
         if(game==null)return;game.pause(true);
@@ -281,7 +303,8 @@ public class Main extends Activity {
         if(game==null)return;game.close();game=null;
         if(gameId!=null&&!playingProject)safe(()->library.launched(gameId,SystemClock.elapsedRealtime()-played));
         if(mounted!=null){try{EngineFiles.delete(mounted);}catch(IOException ignored){}mounted=null;}
-        gameId=null;show(returnScreen==null?"library":returnScreen);
+        gameId=null;getWindow().getDecorView().setSystemUiVisibility(gameUiFlags);
+        show(returnScreen==null?"library":returnScreen);
     }
     @Override protected void onPause(){if(game!=null){game.checkpoint();game.pause(true);}try{flush();}catch(Exception ignored){}super.onPause();}
     @Override protected void onResume(){super.onResume();if(game!=null)game.pause(false);}
@@ -323,6 +346,11 @@ public class Main extends Activity {
             actions.addView(makeButton("Редактировать",()->openProject(p)),new LinearLayout.LayoutParams(0,-2,2));
             actions.addView(makeButton("Запуск",()->launch(p,null)),new LinearLayout.LayoutParams(0,-2,1));
             actions.addView(makeButton("Действия",()->projectActions(p,m)),new LinearLayout.LayoutParams(0,-2,1));
+            LinearLayout manage=new LinearLayout(this);card.addView(manage);
+            manage.addView(makeButton("Собрать .agame",()->buildGame(p)),new LinearLayout.LayoutParams(0,-2,1));
+            manage.addView(makeButton("Удалить",()->confirm("Удалить проект?",m.title,()->{
+                projects.remove(p);if(p.equals(project)){project=null;buffers.clear();}show("projects");
+            })),new LinearLayout.LayoutParams(0,-2,1));
             body.addView(card);
         }
     }
@@ -365,18 +393,29 @@ public class Main extends Activity {
             if(!Files.exists(p)||!EngineFiles.read(p).equals(b.getValue()))projects.saveFile(project,b.getKey(),b.getValue());
             Files.deleteIfExists(draftPath(b.getKey()));
         }
+        if(editor!=null&&editorStatus!=null)editorStatus.setText(editor.cursorPosition()+" · сохранено");
     }
     private void editorPage()throws Exception{
+        LinearLayout top=new LinearLayout(this);root.addView(top);
+        top.addView(makeButton("← Проекты",()->show("projects")));
+        top.addView(makeButton("Главная",()->show("home")));
         TextView heading=label(ProjectManifest.read(project).title+" · "+file,16);
         heading.setPadding(dp(12),dp(4),dp(12),dp(4));root.addView(heading);
         TextView hint=label("Редактируйте код ниже. Изменения сохраняются автоматически.",13);
         hint.setPadding(dp(12),0,dp(12),dp(4));root.addView(hint);
         LinearLayout actions=new LinearLayout(this);
         root.addView(actions);
-        actions.addView(makeButton("Запуск",()->{flush();checkOrThrow(project);launch(project,null);}),new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(makeButton("Запуск",()->{
+            flush();ProjectCompiler.Result result=compiler.check(project);
+            if(result.ok())launch(project,null);else showCompileErrors(result);
+        }),new LinearLayout.LayoutParams(0,-2,1));
         actions.addView(makeButton("Собрать",()->buildGame(project)),new LinearLayout.LayoutParams(0,-2,1));
         actions.addView(makeButton("Файлы",this::fileTree),new LinearLayout.LayoutParams(0,-2,1));
         HorizontalScrollView bar=new HorizontalScrollView(this);LinearLayout row=new LinearLayout(this);bar.addView(row);root.addView(bar);
+        row.addView(makeButton("Клавиатура",()->{
+            android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+            if(ime!=null)ime.toggleSoftInput(android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT,0);
+        }));
         row.addView(makeButton("Сохранить",this::flush));
         row.addView(makeButton("Проверить",this::checkProject));
         row.addView(makeButton("Консоль",this::console));
@@ -388,7 +427,9 @@ public class Main extends Activity {
         row.addView(makeButton("Undo",()->editor.undo()));row.addView(makeButton("Redo",()->editor.redo()));
         row.addView(makeButton("Строка",()->prompt("Номер строки","1",s->safe(()->editor.line(Integer.parseInt(s))))));
         row.addView(makeButton("API",this::completion));
-        for(String s:Arrays.asList("(","[","{","'",":",".","=","\t"))row.addView(makeButton(s,()->editor.insert(s.equals("\t")?"  ":s)));
+        row.addView(makeButton("Вставить пример",()->confirm("Заменить содержимое файла?",file,()->{
+            editor.setSelection(0,editor.length());editor.insert(Projects.starter());
+        })));
         HorizontalScrollView tabBar=new HorizontalScrollView(this);LinearLayout tabRow=new LinearLayout(this);
         tabBar.addView(tabRow);root.addView(tabBar);
         if(!tabs.contains(file))tabs.add(file);
@@ -404,13 +445,25 @@ public class Main extends Activity {
         scroll.setVisibility(View.GONE);
         editor=new CodeEditor(this);editor.setTextSize(getPreferences(0).getInt("font",15));root.addView(editor,new LinearLayout.LayoutParams(-1,0,1));
         String text=buffers.get(file);if(text==null)text=EngineFiles.read(EngineFiles.resolve(project,file));
-        editor.replaceAll(text);editor.changed=()->{
+        editor.replaceAll(text);
+        editorStatus=label("Автосохранение включено",13);
+        editorStatus.setPadding(dp(12),dp(3),dp(8),dp(3));root.addView(editorStatus);
+        editor.cursorChanged=()->{if(editor!=null&&editorStatus!=null)
+            editorStatus.setText(editor.cursorPosition()+" · автосохранение");};
+        editor.changed=()->{
+            if(editorStatus!=null)editorStatus.setText("Изменения ожидают сохранения");
             if(pending!=null)handler.removeCallbacks(pending);
             if(draftTask!=null)handler.removeCallbacks(draftTask);
             draftTask=()->safe(()->{if(editor!=null&&project!=null)EngineFiles.text(draftPath(file),editor.getText().toString());});
             handler.postDelayed(draftTask,120);
             pending=()->safe(this::flush);handler.postDelayed(pending,900);
         };
+        HorizontalScrollView keys=new HorizontalScrollView(this);LinearLayout keyRow=new LinearLayout(this);
+        keys.addView(keyRow);root.addView(keys);
+        for(String symbol:Arrays.asList("Tab","(",")","[","]","{","}","'",":",".","=","+","-","/")){
+            Button key=makeButton(symbol,()->editor.insert(symbol.equals("Tab")?"  ":symbol));
+            key.setMinHeight(dp(36));key.setMinimumHeight(dp(36));keyRow.addView(key);
+        }
         editor.requestFocus();
     }
     private void fileTree()throws Exception{
@@ -512,7 +565,10 @@ public class Main extends Activity {
     private void checkProject()throws Exception{
         flush();ProjectCompiler.Result r=compiler.check(project);
         if(r.ok()){message("Проверка","Ошибок нет. Скомпилировано "+r.compiled+", из кэша "+r.cached);return;}
-        choose("Ошибки",r.errors,n->{
+        showCompileErrors(r);
+    }
+    private void showCompileErrors(ProjectCompiler.Result r){
+        choose("Ошибки · выберите для перехода",r.errors,n->{
             String err=r.errors.get(n);for(String f:projects.files(project))if(err.startsWith(f+":")){
                 selectFile(f);
                 java.util.regex.Matcher line=java.util.regex.Pattern.compile("(?:^|:)([0-9]+)(?=[:\\s])").matcher(err.substring(f.length()));
@@ -733,7 +789,7 @@ public class Main extends Activity {
     }
     private void gameSettings(String id){
         SharedPreferences p=getSharedPreferences("game-"+id,0);LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        EditText grid=field(form,"Ширина сетки 32–240",""+p.getInt("gridWidth",getPreferences(0).getInt("gridWidth",100)));
+        EditText grid=field(form,"Ширина сетки 32–240",""+p.getInt("gridWidth",getPreferences(0).getInt("gridWidth",60)));
         CheckBox fps=new CheckBox(this);fps.setText("Экономичный режим · 30 FPS");fps.setChecked(p.getInt("fps",60)==30);form.addView(fps);
         new AlertDialog.Builder(this).setTitle("Настройки игры").setView(form).setPositiveButton("Сохранить",(d,n)->safe(()->{
             int w=Integer.parseInt(grid.getText().toString());if(w<32||w>240)throw new IOException("Диапазон 32–240");
@@ -847,7 +903,7 @@ public class Main extends Activity {
         button("Палитра · "+palettes[Math.max(0,Math.min(4,p.getInt("palette",3)))],()->
             choose("Палитра",Arrays.asList(palettes),n->{p.edit().putInt("palette",n).apply();show("settings");}));
         button("Частота кадров · "+p.getInt("fps",60),()->{p.edit().putInt("fps",p.getInt("fps",60)==60?30:60).apply();show("settings");});
-        button("Сетка · "+p.getInt("gridWidth",100),()->prompt("Ширина сетки",""+p.getInt("gridWidth",100),s->safe(()->{
+        button("Сетка · "+p.getInt("gridWidth",60),()->prompt("Ширина сетки",""+p.getInt("gridWidth",60),s->safe(()->{
             int n=Integer.parseInt(s);if(n<32||n>240)throw new IOException("Диапазон 32–240");
             p.edit().putInt("gridWidth",n).apply();show("settings");
         })));

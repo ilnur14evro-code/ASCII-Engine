@@ -17,10 +17,38 @@ public final class Projects {
         try {
             for(String d:DIRS) Files.createDirectories(EngineFiles.resolve(p,d));
             m.save(p);
-            EngineFiles.text(EngineFiles.resolve(p,"main.lua"),template ?
-                "local x, y = 10, 5\nfunction init() end\nfunction update(dt) end\nfunction touchDown(id, u, v)\n  local w, h = engine.size()\n  x, y = math.floor(u*w), math.floor(v*h)\nend\nfunction draw()\n  ascii.clear()\n  ascii.text(1, 1, 'ASCII Engine')\n  ascii.put(x, y, '@')\nend\n" : "");
+            EngineFiles.text(EngineFiles.resolve(p,"main.lua"),template ? starter() : "");
             touch(m.id); return p;
         } catch(IOException e){ EngineFiles.delete(p); throw e; }
+    }
+    public static String starter() {
+        return String.join("\n",
+            "-- ASCII Engine: edit this file and press Run.",
+            "local x, y = 8, 8",
+            "",
+            "function init()",
+            "  ascii.setPalette({0x66ccff, 0xffffff, 0x66ff99})",
+            "end",
+            "",
+            "function touchDown(id, u, v)",
+            "  local w, h = engine.size()",
+            "  x = math.max(1, math.min(w-2, math.floor(u*w)))",
+            "  y = math.max(1, math.min(h-2, math.floor(v*h)))",
+            "end",
+            "",
+            "function touchMove(id, u, v)",
+            "  touchDown(id, u, v)",
+            "end",
+            "",
+            "function draw()",
+            "  local w, h = engine.size()",
+            "  ascii.clear()",
+            "  if h >= 4 then ascii.rect(0, 0, w, h, '+') end",
+            "  ascii.text(2, 2, 'ASCII ENGINE', 1)",
+            "  if h > 5 then ascii.text(2, 4, 'Touch to move @', 2) end",
+            "  ascii.put(x, y, '@', 3)",
+            "end",
+            "");
     }
     public List<Path> list() throws IOException {
         List<Path> out=new ArrayList<>();

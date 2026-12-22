@@ -58,7 +58,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         super(c);this.root=root;this.saves=saves;this.failure=failure;id=ProjectManifest.validId(dataId);
         String settingsId=saves.isWorkspace()?"dev-"+id:id;
         android.content.SharedPreferences global=c.getSharedPreferences("Main",0), profile=c.getSharedPreferences("game-"+settingsId,0);
-        w=Math.max(32,Math.min(240,profile.getInt("gridWidth",global.getInt("gridWidth",100))));
+        w=Math.max(32,Math.min(240,profile.getInt("gridWidth",global.getInt("gridWidth",60))));
         fpsLimit=profile.getInt("fps",global.getInt("fps",60))==30?30:60;
         surface=new GlyphSurface(c);surface.paletteMode(global.getInt("palette",3));addView(surface,new android.widget.FrameLayout.LayoutParams(-1,-1));
         surface.setFocusable(false);setFocusable(true);

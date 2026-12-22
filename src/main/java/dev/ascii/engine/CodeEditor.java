@@ -31,6 +31,13 @@ public final class CodeEditor extends EditText {
         });
     }
     public Runnable changed;
+    public Runnable cursorChanged;
+    public String cursorPosition(){
+        Layout l=getLayout();int offset=Math.max(0,getSelectionStart());
+        if(l==null)return "Строка 1 · столбец 1";
+        int line=l.getLineForOffset(Math.min(offset,length()));
+        return "Строка "+(line+1)+" · столбец "+(offset-l.getLineStart(line)+1);
+    }
     public void replaceAll(String text){
         internal=true;setText(text);setSelection(0);undo.clear();redo.clear();internal=false;colorize();
     }
@@ -48,9 +55,26 @@ public final class CodeEditor extends EditText {
     public void redo(){if(redo.isEmpty())return;undo.addLast(getText().toString());restore(redo.removeLast());}
     private void restore(String s){internal=true;setText(s);setSelection(length());internal=false;colorize();if(changed!=null)changed.run();}
     public void insert(String s){
-        int a=Math.max(0,getSelectionStart()),b=Math.max(0,getSelectionEnd());if(a>b){int t=a;a=b;b=t;}
+        int a=Math.max(0,getSelectionStart()),b=Math.max(0,getSelectionEnd());
+        if(a>b){int t=a;a=b;b=t;}
+        Editable e=getText();
+        if(s.length()==1&&a==b&&")]}\"'".indexOf(s.charAt(0))>=0&&a<e.length()&&e.charAt(a)==s.charAt(0)){
+            setSelection(a+1);return;
+        }
         String pair=s.equals("(")?")":s.equals("[")?"]":s.equals("{")?"}":s.equals("'")?"'":s.equals("\"")?"\"":"";
-        getText().replace(a,b,s+pair);setSelection(a+s.length());
+        String selected=e.subSequence(a,b).toString();
+        if(!pair.isEmpty()){
+            e.replace(a,b,s+selected+pair);
+            if(selected.isEmpty())setSelection(a+s.length());
+            else setSelection(a+s.length(),a+s.length()+selected.length());
+        }else{e.replace(a,b,s);setSelection(a+s.length());}
+    }
+    private boolean deletePair(){
+        int a=getSelectionStart(),b=getSelectionEnd();Editable e=getText();
+        if(a<=0||a!=b||a>=e.length())return false;
+        int n="([{\"'".indexOf(e.charAt(a-1));
+        if(n<0||")]}\"'".charAt(n)!=e.charAt(a))return false;
+        e.delete(a-1,a+1);setSelection(a-1);return true;
     }
     public void find(String q,boolean replace,String replacement){
         if(q.isEmpty())return;
@@ -61,7 +85,9 @@ public final class CodeEditor extends EditText {
     public void line(int n){Layout l=getLayout();if(l!=null&&n>0&&n<=l.getLineCount())setSelection(l.getLineStart(n-1));}
     private final BackgroundColorSpan[] brackets=new BackgroundColorSpan[2];
     @Override protected void onSelectionChanged(int start,int end){
-        super.onSelectionChanged(start,end);Editable e=getText();if(e==null||brackets==null)return;
+        super.onSelectionChanged(start,end);
+        if(cursorChanged!=null)cursorChanged.run();
+        Editable e=getText();if(e==null||brackets==null)return;
         for(int i=0;i<2;i++)if(brackets[i]!=null){e.removeSpan(brackets[i]);brackets[i]=null;}
         if(start!=end||start<0)return;String s=e.toString(),opens="([{",closes=")]}";
         int at=start>0&&"()[]{}".indexOf(s.charAt(start-1))>=0?start-1:start;
@@ -80,9 +106,13 @@ public final class CodeEditor extends EditText {
         android.view.inputmethod.InputConnection base=super.onCreateInputConnection(info);
         if(base==null)return null;
         return new android.view.inputmethod.InputConnectionWrapper(base,false){
+            @Override public boolean deleteSurroundingText(int before,int after){
+                if(before==1&&after==0&&deletePair())return true;
+                return super.deleteSurroundingText(before,after);
+            }
             @Override public boolean commitText(CharSequence text,int cursor){
                 if(text!=null&&"\n".contentEquals(text)){newline();return true;}
-                if(text!=null&&text.length()==1&&"([{'".indexOf(text.charAt(0))>=0){insert(text.toString());return true;}
+                if(text!=null&&text.length()==1&&"()[]{}\"'".indexOf(text.charAt(0))>=0){insert(text.toString());return true;}
                 return super.commitText(text,cursor);
             }
         };
@@ -96,6 +126,7 @@ public final class CodeEditor extends EditText {
         insert("\n"+indent);
     }
     @Override public boolean onKeyDown(int key,KeyEvent e){
+        if(key==KeyEvent.KEYCODE_DEL&&deletePair())return true;
         if(key==KeyEvent.KEYCODE_ENTER && getSelectionStart()>=0){newline();return true;}
         return super.onKeyDown(key,e);
     }
