@@ -168,7 +168,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(probe)(JNIEnv* env, jclass, jlong i
 #include <vector>
 #include <string>
 extern "C" JNIEXPORT jint JNICALL JNI_METHOD(generate)(JNIEnv* e,jclass,jlong id,jlong req,
-        jbyteArray input,jint limit,jobject sink) noexcept {
+        jbyteArray input,jint limit,jobject sink,jstring grammar) noexcept {
     try {
         std::lock_guard lock(lifecycle);
         if(!id||id!=active||!model||!context||!input||!sink||limit<1||limit>2048)return invalid;
@@ -186,7 +186,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(generate)(JNIEnv* e,jclass,jlong id
         llama_model_meta_val_str(m,"general.architecture",arch,sizeof arch);
         std::string prompt;
         if(std::strncmp(arch,"qwen35",6)==0){
-            prompt="<|im_start|>user\n"+user+"<|im_end|>\n<|im_start|>assistant\n"+(options[9]?"<think>\n":"<think>\n\n</think>\n\n");
+            prompt="<|im_start|>user\n"+user+"<|im_end|>\n<|im_start|>assistant\n"+(options[9]&&!grammar?"<think>\n":"<think>\n\n</think>\n\n");
         }else if(tmpl){
             llama_chat_message msg{"user",user.c_str()};
             std::vector<char> buf(131072);
@@ -213,6 +213,14 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(generate)(JNIEnv* e,jclass,jlong id
             if(!stage)return false;
             llama_sampler_chain_add(sampler.get(),stage);return true;
         };
+        if(grammar){
+            if(e->GetStringUTFLength(grammar)>8192)return invalid;
+            const char* raw=e->GetStringUTFChars(grammar,nullptr);
+            if(!raw)return failed;
+            auto stage=llama_sampler_init_grammar(vocab,raw,"root");
+            e->ReleaseStringUTFChars(grammar,raw);
+            if(!add(stage))return failed;
+        }
         if(options[4]!=100&&!add(llama_sampler_init_penalties(llama_vocab_n_tokens(vocab),64,options[4]/100.f,0.f,0.f)))return failed;
         if(options[0]==0){
             if(!add(llama_sampler_init_greedy()))return failed;

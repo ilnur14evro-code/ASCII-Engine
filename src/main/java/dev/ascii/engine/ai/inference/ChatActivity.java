@@ -22,6 +22,8 @@ public final class ChatActivity extends Activity {
         final Messenger inbox=new Messenger(new Handler(Looper.getMainLooper(),this::receive));
         ChatActivity screen;
         Messenger service;
+        boolean toolCall,toolEos;
+        final dev.ascii.engine.ai.tools.ToolRegistry tools=new dev.ascii.engine.ai.tools.ToolRegistry("text_sha256"::equals);
         String project,model="",question="",note="Подключение…",draft="";
         StringBuilder answer=new StringBuilder();
         long chat,serial;
@@ -75,7 +77,12 @@ public final class ChatActivity extends Activity {
             Message m=Message.obtain(null,op);m.replyTo=inbox;m.arg1=settings[6];if(op==LOAD)m.getData().putIntArray("generation",settings);
             m.getData().putLong("requestId",op==CANCEL?serial:++serial);
             if(op==LOAD)m.getData().putString("modelId",model);
-            if(op==GENERATE)m.getData().putString("prompt",question);
+            if(op==GENERATE){
+                m.getData().putBoolean("toolCall",toolCall);
+                m.getData().putString("prompt",toolCall?
+                    "Return exactly one JSON tool call with id, name, arguments. Use id "+serial+
+                    " as a string. Available: "+tools.schemas()+"\nTask: "+question.substring(6):question);
+            }
             try{service.send(m);}catch(RemoteException e){onServiceDisconnected(null);}
         }
         void start(String key,String text,boolean retry){
@@ -85,6 +92,7 @@ public final class ChatActivity extends Activity {
                 save("Вы",text);draft="";
                 db.execSQL("UPDATE chats SET title=substr(?,1,40) WHERE id=? AND title='Новый диалог'",new Object[]{text,chat});
             }
+            toolCall=text.startsWith("/tool ");toolEos=false;
             question=text;busy=true;stopping=false;answer.setLength(0);
             boolean loaded=key.equals(model);
             model=key;note=loaded?"Генерация…":"Загрузка модели…";
@@ -102,6 +110,7 @@ public final class ChatActivity extends Activity {
                 return true;
             }
             if(m.what==METRICS){
+                toolEos="EOS".equals(d.getString("reason"));
                 note=String.format(Locale.getDefault(),"%d токенов · %.1f ток/с",d.getInt("tokens"),d.getDouble("tokensPerSecond"));
                 return true;
             }
@@ -111,7 +120,16 @@ public final class ChatActivity extends Activity {
                 finishTurn(stopping?"Остановлено":(m.what==LOAD?"Загрузка: ":"Генерация: ")+status);
             }else if(m.what==OPEN){ready=true;note="Готово";draw();}
             else if(m.what==LOAD){note="Генерация…";send(GENERATE);draw();}
-            else if(m.what==GENERATE)finishTurn(note);
+            else if(m.what==GENERATE){
+                if(toolCall){
+                    String raw=answer.toString();answer.setLength(0);
+                    if(!stopping&&toolEos){
+                        dev.ascii.engine.ai.tools.ToolRegistry.Result result=tools.json(raw);
+                        answer.append(result.status).append(": ").append(result.data);
+                    }else answer.append("Незавершённый вызов отклонён");
+                }
+                finishTurn(note);
+            }
             return true;
         }
         void close(){

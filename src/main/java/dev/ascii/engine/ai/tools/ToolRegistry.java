@@ -24,7 +24,7 @@ public final class ToolRegistry {
     public static final String GRAMMAR=
         "root ::= \"{\\\"id\\\":\\\"\" [A-Za-z0-9_-]{1,64} \"\\\",\\\"name\\\":\\\"\" key \"\\\",\\\"arguments\\\":{\" (field (\",\" field){0,15})? \"}}\"\n"+
         "key ::= [a-z] [a-z0-9_]{0,47}\n"+
-        "field ::= \"\\\"\" key \"\\\":\\\"\" [^\"\\\\\\x00-\\x1f\\x7f]{0,4096} \"\\\"\"\n";
+        "field ::= \"\\\"\" key \"\\\":\\\"\" [^\"\\\\\\x00-\\x1f\\x7f]* \"\\\"\"\n";
     private final Map<String,Handler> handlers=new LinkedHashMap<>();
     private final Map<String,Set<String>> fields=new LinkedHashMap<>();
     private final Set<String> used=new HashSet<>();

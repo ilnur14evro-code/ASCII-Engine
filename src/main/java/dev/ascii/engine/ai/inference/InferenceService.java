@@ -66,16 +66,17 @@ public final class InferenceService extends Service {
         }
         String key = msg.getData().getString("modelId");
         String prompt=msg.getData().getString("prompt");
+        boolean tool=msg.getData().getBoolean("toolCall",false);
         int[] generation=msg.getData().getIntArray("generation");
         if(generation==null)generation=Generation.defaults[0];
         if(!Generation.valid(generation)){reply(to,op,id,-1);return true;}
         final int[] settings=generation.clone();
         pending = last = id;
-        WORK.execute(() -> execute(to, op, id, passes, key, prompt,settings));
+        WORK.execute(() -> execute(to, op, id, passes, key, prompt,settings,tool));
         return true;
     }
 
-    private void execute(Messenger to, int op, long id, int passes, String key, String prompt,int[] settings) {
+    private void execute(Messenger to, int op, long id, int passes, String key, String prompt,int[] settings,boolean tool) {
         long[] info = new long[6];
         long before = op == LOAD || op == UNLOAD ? Debug.getPss() : 0;
         int result = -3;
@@ -91,7 +92,7 @@ public final class InferenceService extends Service {
                     armed = id;
                     try {
                         if (stopped == id) result = -4;
-                        else if(op==GENERATE) result=stream(to,id,prompt,passes);
+                        else if(op==GENERATE) result=stream(to,id,prompt,passes,tool);
                         else if (op == DELETE) {
                             if(key==null || !key.matches("[0-9a-f]{64}")) result=-1;
                             else if(key.equals(loaded)) result=-2;
@@ -136,7 +137,7 @@ public final class InferenceService extends Service {
         });
     }
 
-    private int stream(Messenger to,long id,String prompt,int limit){
+    private int stream(Messenger to,long id,String prompt,int limit,boolean tool){
         if(prompt==null||prompt.length()>32768)return -1;
         NativeBridge.Stream sink=new NativeBridge.Stream(){
             @Override void emit(String text){
@@ -146,7 +147,7 @@ public final class InferenceService extends Service {
                 try{to.send(chunk);}catch(RemoteException ex){NativeBridge.cancel(id);}
             }
         };
-        int rc=NativeBridge.generate(session,id,prompt.getBytes(java.nio.charset.StandardCharsets.UTF_8),limit,sink);
+        int rc=NativeBridge.generate(session,id,prompt.getBytes(java.nio.charset.StandardCharsets.UTF_8),limit,sink,tool?dev.ascii.engine.ai.tools.ToolRegistry.GRAMMAR:null);
         sink.piece(null);
         Message stats=Message.obtain(null,METRICS);
         stats.getData().putLong("requestId",id);

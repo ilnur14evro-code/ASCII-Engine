@@ -13,7 +13,10 @@ final class NativeBridge {
     static native void cancel(long request);
     static native int close(long session);
 
-    static native int generate(long session,long request,byte[] prompt,int limit,Stream sink);
+    static int generate(long session,long request,byte[] prompt,int limit,Stream sink){
+        return generate(session,request,prompt,limit,sink,null);
+    }
+    static native int generate(long session,long request,byte[] prompt,int limit,Stream sink,String grammar);
     static class Stream {
         private final java.nio.ByteBuffer bytes=java.nio.ByteBuffer.allocate(65544);
         private final java.nio.charset.CharsetDecoder decoder=java.nio.charset.StandardCharsets.UTF_8.newDecoder()
