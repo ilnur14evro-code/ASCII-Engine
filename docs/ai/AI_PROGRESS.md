@@ -90,3 +90,6 @@ d307bbe: EOS OK, JNI lifecycle OK. Отмена в ходе выдачи про�
 
 ### AI-010 · CHECK_PENDING · исправление ABI вызова
 51124381337: сборки остановились из-за пропущенного n_vocab. Передан размер словаря текущей модели. Повторный checkpoint запрошен. AI-011 не начат.
+
+### AI-010 · CHECK_PENDING
+[51125317503](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51125317503): Generation profiles OK, JNI lifecycle OK (включая configure и EOS). lintDebug: единственная ошибка WrongConstant в GenerationDialog исправлена именованной константой VERTICAL без отключения lint. 37 предупреждений. Требуется повторный результат APK и SHA-256; устройство не проверено. AI-011 не начат.

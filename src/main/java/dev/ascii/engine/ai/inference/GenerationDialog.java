@@ -20,7 +20,7 @@ public final class GenerationDialog {
     }
     static void edit(Activity a,int index,boolean thinking){
         ScrollView root=new ScrollView(a);
-        LinearLayout form=new LinearLayout(a);form.setOrientation(1);form.setPadding(36,12,36,12);root.addView(form);
+        LinearLayout form=new LinearLayout(a);form.setOrientation(LinearLayout.VERTICAL);form.setPadding(36,12,36,12);root.addView(form);
         String[] names={"Температура × 100 (0 = жадный выбор)","Top-K (0 = выкл.)","Top-P, %","Min-P, %","Штраф повторов × 100","Контекст, токены","Максимум ответа","Потоки CPU","Размер пакета"};
         EditText[] fields=new EditText[9];int[] v=values(a,index);
         for(int i=0;i<9;i++){

@@ -82,3 +82,6 @@ GenerationTest: сериализация четырёх изменённых п�
 
 ### AI-010 · повторная проверка
 Lifecycle перед EOS проверяет отклонение limit=context и приём профиля с repeat=1.10, CPU=1, batch=32. Ожидается результат; предыдущее падение произошло до запуска тестов.
+
+### AI-010 · контроль 51125317503
+[51125317503](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51125317503): Generation profiles OK, JNI lifecycle OK (включая configure и EOS). lintDebug: единственная ошибка WrongConstant в GenerationDialog исправлена именованной константой VERTICAL без отключения lint. 37 предупреждений. Требуется повторный результат APK и SHA-256; устройство не проверено. AI-011 не начат.
