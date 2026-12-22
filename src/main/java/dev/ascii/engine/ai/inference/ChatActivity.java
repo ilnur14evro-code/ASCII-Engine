@@ -147,17 +147,30 @@ public final class ChatActivity extends Activity {
         s=(Session)getLastNonConfigurationInstance();
         if(s==null)s=new Session(getApplicationContext(),state==null?getIntent().getStringExtra("project"):state.getString("project",""));
         s.screen=this;
-        LinearLayout root=column();root.setPadding(20,54,20,36);setContentView(root);
+        LinearLayout root=column();
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        int gap=Math.round(8*getResources().getDisplayMetrics().density);
+        root.setPadding(gap,gap,gap,gap);
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets edges=insets.getInsets(WindowInsets.Type.systemBars()
+                    |WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+                view.setPadding(gap+edges.left,gap+edges.top,gap+edges.right,gap+edges.bottom);
+                return insets;
+            });
+        }
+        setContentView(root);root.requestApplyInsets();
         LinearLayout top=new LinearLayout(this);root.addView(top);
         projects=button(top,"Проект",this::chooseProject);
         chats=button(top,"Диалоги",this::chooseChat);
         add=button(top,"Новый",()->{s.create();refresh();});
         remove=button(top,"Удалить",()->new AlertDialog.Builder(this).setMessage("Удалить диалог и всю его историю?")
             .setPositiveButton("Удалить",(d,k)->{s.remove();refresh();}).setNegativeButton("Отмена",null).show());
-        info=label(root,"");
+        info=label(root,"");info.setMaxLines(2);
         scroll=new ScrollView(this);history=column();live=column();scroll.addView(history);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        input=new EditText(this);input.setHint("Сообщение");input.setMaxLines(5);
+        input=new EditText(this);input.setHint("Сообщение");input.setMaxLines(3);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8192)});root.addView(input);
         LinearLayout actions=new LinearLayout(this);root.addView(actions);
         send=button(actions,"Отправить",()->submit(false));
@@ -165,6 +178,13 @@ public final class ChatActivity extends Activity {
         stop=button(actions,"Стоп",()->{s.stopping=true;s.send(CANCEL);stop.setEnabled(false);});
         refresh();
         if(state!=null)input.setText(state.getString("draft",""));
+        else{
+            SharedPreferences pending=getSharedPreferences("chat.pending",0);
+            String key=s.project+":"+s.chat;
+            if(pending.contains(key)){
+                input.setText(pending.getString(key,""));pending.edit().remove(key).apply();
+            }
+        }
     }
     void chooseProject(){
         ArrayList<String> ids=new ArrayList<>(getIntent().getStringArrayListExtra("projects"));
@@ -182,12 +202,42 @@ public final class ChatActivity extends Activity {
             s.select(ids.get(k));input.setText("");refresh();
         }).show();
     }
+    void chooseModel(boolean again){
+        java.io.File folder=new java.io.File(getFilesDir(),"ai/models");
+        java.io.File[] files=folder.listFiles(f->f.isFile()&&f.getName().matches("[a-f0-9]{64}"));
+        if(files==null||files.length==0){
+            new AlertDialog.Builder(this).setTitle("Модель не установлена")
+              .setMessage("Для локального ответа нужен файл GGUF. Черновик сохранится при переходе в настройки.")
+              .setPositiveButton("Установить модель",(d,k)->{
+                  getSharedPreferences("chat.pending",0).edit().putString(s.project+":"+s.chat,input.getText().toString()).apply();
+                  startActivity(new Intent(this,ModelsActivity.class));finish();
+              }).setNegativeButton("Отмена",null).show();
+            return;
+        }
+        SharedPreferences prefs=getSharedPreferences("ai.models",0);
+        new Thread(()->{
+            String[] names=new String[files.length];
+            for(int i=0;i<files.length;i++){
+                String key=files[i].getName();
+                names[i]=prefs.getString(key+".alias",new ModelInfo(files[i]).name)+" · "+key.substring(0,8);
+            }
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing()||s.busy)return;
+                new AlertDialog.Builder(this).setTitle("Модель по умолчанию").setItems(names,(d,i)->{
+                    prefs.edit().putString("default",files[i].getName()).apply();
+                    submit(again);
+                }).setNegativeButton("Отмена",null).show();
+            });
+        }).start();
+    }
     void submit(boolean again){
         String question=again?last:input.getText().toString();
         if(question.trim().isEmpty())return;
         SharedPreferences prefs=getSharedPreferences("ai.models",0);
         String key=prefs.getString("default","");
-        if(key.isEmpty()){info.setText("Сначала выберите модель по умолчанию в Настройки → Модели ИИ");return;}
+        if(!key.matches("[a-f0-9]{64}")||!new java.io.File(getFilesDir(),"ai/models/"+key).isFile()){
+            chooseModel(again);return;
+        }
         Runnable go=()->{if(!again)input.setText("");s.start(key,question,again);};
         if(!key.equals(s.model)&&prefs.getBoolean(key+".confirm",true))
             new AlertDialog.Builder(this).setMessage("Загрузить модель по умолчанию?").setPositiveButton("Загрузить",(d,k)->go.run()).setNegativeButton("Отмена",null).show();
