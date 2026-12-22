@@ -60,3 +60,6 @@ CHECK_PENDING
 
 ### AI-006 · TESTED (host) · [51111986294](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51111986294)
 Версия e70a28dbbc8be0591f2b6651b0c45008d8c12366: компиляция менеджера и сервиса, MetadataTest и JNI lifecycle прошли. Проверка Android остаётся открытой. AI-007 не начат.
+
+### AI-007 · IMPLEMENTED · CHECK_PENDING
+Модели ИИ → Скачать GGUF. Прямой HTTPS или публичный Hub, один файл, приватный :download dataSync, пауза и ручное продолжение после обрыва. Без сильного ETag и эталона или при HTTP 200 вместо 206 загрузка начинается заново. Права INTERNET и foreground service, локальный запуск сети не требует. AI-008 не начат.

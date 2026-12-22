@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <application android:label="ASCII Engine" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
         <service android:name=".ai.inference.InferenceService" android:exported="false" android:process=":inference"/>
         <activity android:name=".Landscape" android:screenOrientation="sensorLandscape" android:exported="false"/>
@@ -22,5 +25,7 @@
         </activity>
         <activity android:name="dev.ascii.engine.ai.inference.ImportActivity" android:exported="false" android:process=":modelimport" android:configChanges="orientation|screenSize|keyboardHidden"/>
     <activity android:name="dev.ascii.engine.ai.inference.ModelsActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
+    <activity android:name="dev.ascii.engine.ai.inference.DownloadActivity" android:exported="false" android:process=":download"/>
+    <service android:name="dev.ascii.engine.ai.inference.DownloadService" android:exported="false" android:process=":download" android:foregroundServiceType="dataSync"/>
     </application>
 </manifest>

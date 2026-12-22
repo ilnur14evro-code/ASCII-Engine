@@ -92,6 +92,7 @@ public final class ModelsActivity extends Activity implements ServiceConnection 
         label("Модели ИИ · доступно "+(mem.availMem>>20)+" из "+(mem.totalMem>>20)+" МиБ"+
                 (mem.lowMemory?" · мало памяти":"")+"\n"+notice);
         label("При закрытии экрана модель выгружается. Выбор по умолчанию сохраняется.");
+        button("Скачать GGUF",true,()->startActivity(new Intent(this,DownloadActivity.class)));
         button("Импорт GGUF",true,()->startActivity(new Intent(this,ImportActivity.class)));
         button("Обновить",true,this::scan);
         if(models.isEmpty())label("Нет импортированных моделей");
