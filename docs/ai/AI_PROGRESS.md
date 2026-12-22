@@ -11,3 +11,6 @@
 ## AI-002 · IMPLEMENTED, приёмка ожидает CI
 База 3619e22138bc517741fc6ecffe400405fa101945. Gitlink third_party/llama.cpp @ c755a7284fb3ac631a8b8c551a269f5bfc195435; после клонирования выполнить git submodule update --init third_party/llama.cpp. Проверены опции upstream и MIT LICENSE; копия в assets/licenses. Выбраны NDK 28.2.13676358 и CMake 3.31.6 для проверки. CPU ARM64, базовый NEON без глобального -march, repack, отдельные shared targets. Другие ABI оставляют только ascii.
 Локально NDK отсутствует. Маркер [ai-native] в сообщении push выбирает проверку native вместо APK и публикации. До приёмки подтвердить сборку API 26, ELF AArch64, выравнивание 16 КиБ, зависимости, уведомления безопасности и лицензии транзитивных компонентов. AI-003 не начат.
+
+### AI-002 · повторная проверка
+Run 51093969849 остановился до CMake: setup-android запросил отсутствующий пакет tools. Используем SDK runner и явные версии NDK/CMake с JDK 17. Запрещена цель ggml-rpc (см. https://github.com/ggml-org/llama.cpp/security/advisories). Наличие исправлений GGUF не подтверждено. До зелёного native и проверки лицензий этап не принят.
