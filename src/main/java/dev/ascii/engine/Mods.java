@@ -19,7 +19,12 @@ public final class Mods {
             if(!Files.isDirectory(EngineFiles.resolve(content,"content")))throw new IOException("Нет content");
             Path dest=EngineFiles.resolve(fs.dir("mods"),game+"/"+id);
             if(Files.exists(dest))throw new IOException("Мод уже установлен");
-            EngineFiles.copy(content,dest);
+            // Копируем во временный каталог: прерванная установка не оставит половину мода.
+            Path tmp=Files.createTempDirectory(fs.dir("temporary"),"mod-");
+            try{
+                Path staged=tmp.resolve("mod");EngineFiles.copy(content,staged);
+                EngineFiles.move(staged,dest);
+            }finally{EngineFiles.delete(tmp);}
         }catch(JSONException e){throw new IOException(e);}
     }
     public List<String> list(String game)throws IOException{

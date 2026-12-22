@@ -65,6 +65,8 @@ public final class World {
     }
     public Body add(double x,double y,double z,double r){
         if(bodies.size()>=2048)throw new IllegalStateException("Лимит объектов");
+        if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||!Double.isFinite(r))
+            throw new IllegalArgumentException("Координаты объекта");
         Body b=new Body();b.id=next++;b.x=x;b.y=y;b.z=z;b.r=Math.max(.001,r);bodies.put(b.id,b);return b;
     }
     public void box(int id,double x,double y,double z){
@@ -107,7 +109,11 @@ public final class World {
             double extent=CollisionShapes.vertical(b);
             if(b.y<floor+extent){
                 b.y=floor+extent;
-                if(b.vy<0)b.vy=-b.vy*b.bounce;
+                if(b.vy<0){
+                    double up=-b.vy*b.bounce;
+                    // Отскок меньше, чем гравитация гасит за два шага, — это покой, а не удар.
+                    b.vy=up>2*Math.abs(gravity)*dt?up:0;
+                }
                 b.vx*=Math.max(0,1-b.friction*dt);
                 b.vz*=Math.max(0,1-b.friction*dt);
             }
@@ -269,6 +275,7 @@ public final class World {
         }return ids;
     }
     public void force(int id,double x,double y,double z){
+        if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z))throw new IllegalArgumentException("Сила");
         Body b=get(id);if(b.dynamic){b.fx+=x;b.fy+=y;b.fz+=z;}
     }
     private static double hash(int x,int y,long seed){

@@ -34,6 +34,7 @@ public final class Packages {
     public Info unpack(Path archive,Path dest,boolean requireSignature) throws IOException {
         if(Files.size(archive)>MAX_TOTAL) throw new IOException("Пакет слишком большой");
         Files.createDirectories(dest);
+        boolean done=false;
         try(ZipFile zip=new ZipFile(archive.toFile())) {
             Map<String,ZipEntry> entries=new LinkedHashMap<>();
             Enumeration<? extends ZipEntry> it=zip.entries(); long total=0;
@@ -90,9 +91,11 @@ public final class Packages {
                 if(!project.id.equals(info.id)||!project.version.equals(info.version)||
                     !Files.isRegularFile(EngineFiles.resolve(dest,project.entry)))throw new IOException("Манифест проекта не совпадает с пакетом");
             }
+            done=true;
             return info;
         } catch(JSONException e){throw new IOException("Повреждён пакет",e);}
-        catch(IOException e){EngineFiles.delete(dest);throw e;}
+        // Любая ошибка (JSON, формат, диск) не должна оставлять распакованные файлы.
+        finally{if(!done)EngineFiles.delete(dest);}
     }
     public void pack(Path source,Path output,String type,String id,String version,JSONObject extra) throws IOException {
         pack(source,output,type,id,version,extra,null,null);

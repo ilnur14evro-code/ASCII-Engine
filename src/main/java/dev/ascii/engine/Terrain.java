@@ -88,8 +88,15 @@ public final class Terrain {
     public void restore(String data)throws JSONException{
         JSONObject j=new JSONObject(data);if(j.getInt("schema")!=1)throw new JSONException("Версия рельефа");
         JSONArray a=j.getJSONArray("edits");if(a.length()>100000)throw new JSONException("Лимит изменений");
-        seed(j.getLong("seed"));
-        for(int i=0;i<a.length();i++){JSONArray row=a.getJSONArray(i);set(row.getInt(0),row.getInt(1),row.getDouble(2));}
+        // Сначала проверяем всё сохранение: повреждённая строка не должна стереть текущий рельеф.
+        long newSeed=j.getLong("seed");
+        Map<Long,Double> loaded=new HashMap<>();
+        for(int i=0;i<a.length();i++){
+            JSONArray row=a.getJSONArray(i);double h=row.getDouble(2);
+            if(!Double.isFinite(h)||Math.abs(h)>10000)throw new JSONException("Высота");
+            loaded.put(key(row.getInt(0),row.getInt(1)),h);
+        }
+        seed(newSeed);edits.putAll(loaded);revision++;
     }
     public String biome(int x,int z){
         double moisture=World.noise(x*.015,z*.015,seed+7),h=height(x,z);
