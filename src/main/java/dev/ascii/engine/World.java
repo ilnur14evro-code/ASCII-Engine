@@ -6,6 +6,8 @@ public final class World {
     public static final class Body {
         public int id,parent; public double x,y,z,vx,vy,vz,r=1,mass=1,bounce=.2,friction=.5,yaw,pitch,angular,scale=1;
         public double px,py,pz,previousYaw;public boolean hasPrevious;
+        public double hx=1,hy=1,hz=1,half=.5;
+        public int shape=CollisionShapes.SPHERE;
         public double fx,fy,fz; public int layer=1,mask=-1; public boolean dynamic=true,trigger,continuous; public int color=0xffdddddd;
     }
     private final Map<Integer,Body> bodies=new LinkedHashMap<>();
@@ -36,7 +38,19 @@ public final class World {
             if(b.dynamic){b.fx-=x*force;b.fy-=y*force;b.fz-=z*force;}
         }
     }
-    private Set<Long> triggerPairs=new HashSet<>();
+    private Set<Long> triggerPairs=new HashSet<>(),contactPairs=new HashSet<>();
+    public static final class ContactEvent {
+        public final int a,b;public final String phase;
+        ContactEvent(long pair,String phase){a=(int)(pair>>>32);b=(int)pair;this.phase=phase;}
+    }
+    private final ArrayDeque<ContactEvent> contactEvents=new ArrayDeque<>();
+    private void contactEvent(long pair,String phase){
+        if(contactEvents.size()>=8192)contactEvents.removeFirst();
+        contactEvents.addLast(new ContactEvent(pair,phase));
+    }
+    public List<ContactEvent> drainContacts(){
+        List<ContactEvent> out=new ArrayList<>(contactEvents);contactEvents.clear();return out;
+    }
     private final ArrayDeque<TriggerEvent> triggerEvents=new ArrayDeque<>();
     public static final class TriggerEvent {
         public final int a,b;public final boolean entered;
@@ -53,10 +67,24 @@ public final class World {
         if(bodies.size()>=2048)throw new IllegalStateException("Лимит объектов");
         Body b=new Body();b.id=next++;b.x=x;b.y=y;b.z=z;b.r=Math.max(.001,r);bodies.put(b.id,b);return b;
     }
+    public void box(int id,double x,double y,double z){
+        if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||x<=0||y<=0||z<=0)
+            throw new IllegalArgumentException("Размер коробки");
+        Body b=get(id);b.shape=CollisionShapes.BOX;b.continuous=false;b.hx=x;b.hy=y;b.hz=z;b.hasPrevious=false;
+    }
+    public void capsule(int id,double radius,double half){
+        if(!Double.isFinite(radius)||!Double.isFinite(half)||radius<=0||half<0)
+            throw new IllegalArgumentException("Размер капсулы");
+        Body b=get(id);b.shape=CollisionShapes.CAPSULE;b.continuous=false;b.r=radius;b.half=half;b.hasPrevious=false;
+    }
+    public void sphere(int id,double radius){
+        if(!Double.isFinite(radius)||radius<=0)throw new IllegalArgumentException("Радиус");
+        Body b=get(id);b.shape=CollisionShapes.SPHERE;b.r=radius;b.hasPrevious=false;
+    }
     public Body get(int id){Body b=bodies.get(id);if(b==null)throw new IllegalArgumentException("Нет объекта "+id);return b;}
     public void remove(int id){bodies.remove(id);joints.values().removeIf(j->j.a==id||j.b==id);for(Body b:bodies.values())if(b.parent==id)b.parent=0;}
     public Collection<Body> all(){return bodies.values();}
-    public void clear(){bodies.clear();joints.clear();triggerPairs.clear();triggerEvents.clear();}
+    public void clear(){bodies.clear();joints.clear();triggerPairs.clear();triggerEvents.clear();contactPairs.clear();contactEvents.clear();}
     public double gravity=-9.81;
     public Body interpolated(Body b,double alpha){
         if(!b.hasPrevious||!b.dynamic)return b;
@@ -76,30 +104,33 @@ public final class World {
             if(b.continuous)moveContinuous(b,dt);
             else {b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;}
             double floor=terrain==null?0:terrain.surface(b.x,b.z);
-            if(b.y<floor+b.r){
-                b.y=floor+b.r;
+            double extent=CollisionShapes.vertical(b);
+            if(b.y<floor+extent){
+                b.y=floor+extent;
                 if(b.vy<0)b.vy=-b.vy*b.bounce;
                 b.vx*=Math.max(0,1-b.friction*dt);
                 b.vz*=Math.max(0,1-b.friction*dt);
             }
         }
-        Set<Long> nextTriggers=new HashSet<>();
+        Set<Long> nextTriggers=new HashSet<>(),nextContacts=new HashSet<>();
         List<Body> a=new ArrayList<>(bodies.values());
-        a.sort(Comparator.comparingDouble(b->b.x-b.r));
+        a.sort(Comparator.comparingDouble(b->b.x-CollisionShapes.bound(b)));
         for(int i=0;i<a.size();i++)for(int j=i+1;j<a.size();j++){
-            Body p=a.get(i),q=a.get(j);if(q.x-q.r>p.x+p.r)break;
+            Body p=a.get(i),q=a.get(j);if(q.x-CollisionShapes.bound(q)>p.x+CollisionShapes.bound(p))break;
             if((p.mask&q.layer)==0||(q.mask&p.layer)==0)continue;
             if(!p.trigger&&!q.trigger&&!p.dynamic&&!q.dynamic)continue;
-            double x=q.x-p.x,y=q.y-p.y,z=q.z-p.z,d=Math.sqrt(x*x+y*y+z*z),r=p.r+q.r;
-            if(d>=r)continue;
+            CollisionShapes.Contact contact=CollisionShapes.contact(p,q);
+            if(contact==null)continue;
             if(p.trigger||q.trigger){
                 int lo=Math.min(p.id,q.id),hi=Math.max(p.id,q.id);
                 if(nextTriggers.size()<8192)nextTriggers.add(((long)lo<<32)|(hi&0xffffffffL));
                 continue;
             }
-            if(d<1e-8){x=1;y=0;z=0;d=0;}else{x/=d;y/=d;z/=d;}
+            int lo=Math.min(p.id,q.id),hi=Math.max(p.id,q.id);
+            if(nextContacts.size()<8192)nextContacts.add(((long)lo<<32)|(hi&0xffffffffL));
+            double x=contact.x,y=contact.y,z=contact.z;
             double u=p.dynamic?1/Math.max(.001,p.mass):0,v=q.dynamic?1/Math.max(.001,q.mass):0;
-            double fix=(r-d)/(u+v);
+            double fix=contact.depth/(u+v);
             p.x-=x*fix*u;p.y-=y*fix*u;p.z-=z*fix*u;q.x+=x*fix*v;q.y+=y*fix*v;q.z+=z*fix*v;
             double speed=(q.vx-p.vx)*x+(q.vy-p.vy)*y+(q.vz-p.vz)*z;
             if(speed<0){double k=-(1+Math.min(p.bounce,q.bounce))*speed/(u+v);
@@ -114,6 +145,9 @@ public final class World {
         for(long pair:nextTriggers)if(!triggerPairs.contains(pair))triggerEvent(pair,true);
         for(long pair:triggerPairs)if(!nextTriggers.contains(pair))triggerEvent(pair,false);
         triggerPairs=nextTriggers;
+        for(long pair:nextContacts)contactEvent(pair,contactPairs.contains(pair)?"stay":"enter");
+        for(long pair:contactPairs)if(!nextContacts.contains(pair))contactEvent(pair,"exit");
+        contactPairs=nextContacts;
     }
     public static final class Sweep {
         public final int id;public final double distance,nx,ny,nz;
@@ -132,6 +166,17 @@ public final class World {
         dx/=len;dy/=len;dz/=len;Sweep best=null;double limit=max;
         for(Body b:bodies.values()){
             if(b.id==ignore||b.trigger||(b.layer&mask)==0||(staticOnly&&b.dynamic))continue;
+            if(b.shape!=CollisionShapes.SPHERE){
+                double[] normal=new double[3];double t=0;
+                for(int iter=0;iter<64&&t<=limit;iter++){
+                    double dist=CollisionShapes.distance(b,x+dx*t,y+dy*t,z+dz*t,normal)-radius;
+                    if(dist<1e-5){
+                        if(t==0&&normal[0]*dx+normal[1]*dy+normal[2]*dz>=0)break;
+                        best=new Sweep(b.id,t,normal[0],normal[1],normal[2]);limit=t;break;
+                    }
+                    t+=Math.max(1e-5,dist);
+                }continue;
+            }
             double ox=x-b.x,oy=y-b.y,oz=z-b.z,r=radius+b.r;
             double proj=ox*dx+oy*dy+oz*dz,c=ox*ox+oy*oy+oz*oz-r*r;
             if(c<=1e-9&&proj>=0)continue;
@@ -149,6 +194,8 @@ public final class World {
         for(int iter=0;iter<4&&remaining>1e-8;iter++){
             double speed=Math.sqrt(b.vx*b.vx+b.vy*b.vy+b.vz*b.vz);
             if(speed<1e-9)return;
+            // Exact continuous movement is available for spheres.
+            if(b.shape!=CollisionShapes.SPHERE){b.x+=b.vx*remaining;b.y+=b.vy*remaining;b.z+=b.vz*remaining;return;}
             Sweep hit=sweep(b.x,b.y,b.z,b.r,b.vx,b.vy,b.vz,speed*remaining,b.mask,b.id,true);
             if(hit==null){b.x+=b.vx*remaining;b.y+=b.vy*remaining;b.z+=b.vz*remaining;return;}
             double travel=Math.max(0,hit.distance-1e-5),time=travel/speed;
@@ -162,7 +209,7 @@ public final class World {
     }
     /** Moves a kinematic sphere and slides along other spheres. Terrain uses a slope and step limit. */
     public boolean moveCharacter(int id,double dx,double dy,double dz,double maxSlope,Terrain terrain){
-        Body b=get(id);if(b.dynamic)throw new IllegalArgumentException("Нужно кинематическое тело");
+        Body b=get(id);if(b.dynamic||b.shape!=CollisionShapes.SPHERE)throw new IllegalArgumentException("Нужна кинематическая сфера");
         if(!Double.isFinite(dx)||!Double.isFinite(dy)||!Double.isFinite(dz)||!Double.isFinite(maxSlope))
             throw new IllegalArgumentException("Неверное перемещение");
         double oldX=b.x,oldZ=b.z;
@@ -195,7 +242,18 @@ public final class World {
         if(!Double.isFinite(max)||max<0)return hits;
         double[] o={x,y,z},d={dx,dy,dz};
         for(Body b:bodies.values()){
-            double t=EngineMath.raySphere(o,d,new double[]{b.x,b.y,b.z},b.r);
+            double t;
+            if(b.shape==CollisionShapes.SPHERE)t=EngineMath.raySphere(o,d,new double[]{b.x,b.y,b.z},b.r);
+            else {
+                double len=Math.sqrt(dx*dx+dy*dy+dz*dz);t=Double.POSITIVE_INFINITY;
+                if(len>1e-12){
+                    double[] normal=new double[3];double at=0;
+                    for(int iter=0;iter<64&&at<=max;iter++){
+                        double dist=CollisionShapes.distance(b,x+dx/len*at,y+dy/len*at,z+dz/len*at,normal);
+                        if(dist<1e-5){t=at;break;}at+=Math.max(1e-5,dist);
+                    }
+                }
+            }
             if(t<=max)hits.add(new Hit(b.id,t));
         }
         hits.sort(Comparator.comparingDouble(h->h.distance));return hits;
@@ -206,8 +264,8 @@ public final class World {
     public List<Integer> overlap(double x,double y,double z,double radius){
         List<Integer> ids=new ArrayList<>();if(radius<0||!Double.isFinite(radius))return ids;
         for(Body b:bodies.values()){
-            double dx=b.x-x,dy=b.y-y,dz=b.z-z,r=b.r+radius;
-            if(dx*dx+dy*dy+dz*dz<=r*r)ids.add(b.id);
+            double[] normal=new double[3];
+            if(CollisionShapes.distance(b,x,y,z,normal)<=radius)ids.add(b.id);
         }return ids;
     }
     public void force(int id,double x,double y,double z){

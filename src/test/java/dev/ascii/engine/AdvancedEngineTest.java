@@ -42,4 +42,13 @@ public class AdvancedEngineTest {
             assertEquals(0,rig.skin().get(0)[0],1e-8);
         }finally{Files.deleteIfExists(file);}
     }
+    @Test public void orientedBoxesCapsulesAndContacts(){
+        World w=new World();w.gravity=0;
+        World.Body box=w.add(0,5,0,1);box.dynamic=false;w.box(box.id,1,1,2);box.yaw=Math.PI/4;
+        World.Body cap=w.add(0,5,0,.4);w.capsule(cap.id,.4,.7);
+        assertNotNull(CollisionShapes.contact(cap,box));
+        w.step(1.0/60);assertEquals("enter",w.drainContacts().get(0).phase);
+        World.Sweep hit=w.sweep(-5,5,0,.2,1,0,0,10,1);
+        assertNotNull(hit);
+    }
 }

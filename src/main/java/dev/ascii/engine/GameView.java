@@ -318,6 +318,12 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             for(World.Hit hit:world.rayAll(d(a,1),d(a,2),d(a,3),d(a,4),d(a,5),d(a,6),d(a,7))){
                 LuaTable row=new LuaTable();row.set("id",num(hit.id));row.set("distance",num(hit.distance));t.set(n++,row);
             }return t;});
+        lua.bind("physics","box",a->{try{world.box(i(a,1),d(a,2),d(a,3),d(a,4));return none();}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("physics","capsule",a->{try{world.capsule(i(a,1),d(a,2),d(a,3));return none();}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("physics","sphere",a->{try{world.sphere(i(a,1),d(a,2));return none();}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
         lua.bind("physics","pause",a->{physicsPaused=a.checkboolean(1);return none();});
         lua.bind("physics","fixedDelta",a->{
             if(a.narg()>0){double h=d(a,1);if(!Double.isFinite(h)||h<.005||h>.05)throw new LuaError("Шаг 0.005–0.05 с");fixedDelta=h;}
@@ -335,13 +341,20 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("physics","moveCharacter",a->{try{return LuaValue.valueOf(world.moveCharacter(i(a,1),d(a,2),d(a,3),d(a,4),a.optdouble(5,.8),ground?terrain:null));}
             catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
         lua.bind("physics","collisionFilter",a->{World.Body b=world.get(i(a,1));b.layer=i(a,2);b.mask=i(a,3);return none();});
-        lua.bind("physics","continuous",a->{world.get(i(a,1)).continuous=a.checkboolean(2);return none();});
+        lua.bind("physics","continuous",a->{World.Body b=world.get(i(a,1));
+            if(b.shape!=CollisionShapes.SPHERE)throw new LuaError("CCD доступен для сферы");
+            b.continuous=a.checkboolean(2);return none();});
         lua.bind("physics","sweepSphere",a->{
             World.Sweep hit=world.sweep(d(a,1),d(a,2),d(a,3),d(a,4),d(a,5),d(a,6),d(a,7),d(a,8),a.optint(9,-1));
             if(hit==null)return LuaValue.NIL;
             LuaTable t=new LuaTable();t.set("id",num(hit.id));t.set("distance",num(hit.distance));
             t.set("nx",num(hit.nx));t.set("ny",num(hit.ny));t.set("nz",num(hit.nz));return t;
         });
+        lua.bind("physics","collisions",a->{LuaTable t=new LuaTable();int n=1;
+            for(World.ContactEvent e:world.drainContacts()){
+                LuaTable row=new LuaTable();row.set("a",num(e.a));row.set("b",num(e.b));
+                row.set("phase",str(e.phase));t.set(n++,row);
+            }return t;});
         lua.bind("physics","triggers",a->{LuaTable t=new LuaTable();int n=1;
             for(World.TriggerEvent e:world.drainTriggers()){
                 LuaTable row=new LuaTable();row.set("a",num(e.a));row.set("b",num(e.b));

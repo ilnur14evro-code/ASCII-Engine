@@ -89,3 +89,9 @@ Vectors are tables with numeric components or x/y/z/w fields. `vec3.new(x,y,z)`,
 настраивает блики. GPU-замеры доступны в игровом меню при поддержке
 GL_EXT_disjoint_timer_query. Трассировка Lua сохраняет последние 512 строк
 исполнения и включается в том же меню.
+
+Формы коллизий задаются отдельно от визуальной модели через
+`physics.sphere(id,r)`, `physics.box(id,hx,hy,hz)` и
+`physics.capsule(id,r,halfHeight)`. Коробки поворачиваются по yaw,
+капсулы ориентированы вертикально. `physics.collisions()` возвращает и
+очищает очередь событий с полями a, b и phase (enter, stay, exit).

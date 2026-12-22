@@ -30,7 +30,7 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         "void main(){ vec2 p=min(uv*grid,grid-vec2(.0001)); vec2 cell=floor(p); vec2 at=(cell+.5)/grid;" +
         "if(encode<.5&&viewMode>.5&&viewMode<1.5){gl_FragColor=vec4(texture2D(world,vec2(uv.x,1.-uv.y)).rgb,1.);return;}" +
         "if(encode<.5&&viewMode>3.5){float z=texture2D(world,vec2(uv.x,1.-uv.y)).a;gl_FragColor=vec4(vec3(z),1.);return;}" +
-        "float glyph=floor(texture2D(cells,at).r*255.+.5); vec3 color=texture2D(ink,at).rgb;float l=0.;bool automatic=glyph>254.;" +
+        "float glyph=floor(texture2D(cells,at).r*255.+.5); vec3 color=texture2D(ink,at).rgb;float l=0.;bool isWorldCell=glyph>254.;" +
         "if(glyph>254.){vec2 q=vec2(at.x,1.-at.y);vec2 stepv=vec2(.3)/grid;" +
         "vec2 off=vec2(.25)/grid;vec3 base=(texture2D(world,q+off).rgb+texture2D(world,q-off).rgb+texture2D(world,q+vec2(off.x,-off.y)).rgb+texture2D(world,q+vec2(-off.x,off.y)).rgb)*.25;l=lum(base);" +
         "float a=lum(texture2D(world,q+vec2(stepv.x,0.)).rgb),b=lum(texture2D(world,q-vec2(stepv.x,0.)).rgb);" +
@@ -44,7 +44,7 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         "if(encode>1.5&&historyValid>.5&&delta<.018*stability)glyph=oldGlyph;" +
         "if(encode<1.5&&historyValid>.5)glyph=floor(texture2D(history,q).g*255.+.5);" +
         "color=colored>.5?base:vec3(.8667);}" +
-        "if(encode>1.5){gl_FragColor=vec4(l,glyph/255.,automatic?texture2D(world,vec2(at.x,1.-at.y)).a:0.,1.);return;}" +
+        "if(encode>1.5){gl_FragColor=vec4(l,glyph/255.,isWorldCell?texture2D(world,vec2(at.x,1.-at.y)).a:0.,1.);return;}" +
         "if(encode>.5){gl_FragColor=vec4(glyph/255.,0.,0.,1.);return;}" +
         "if(viewMode>1.5&&viewMode<2.5){gl_FragColor=vec4(vec3(l),1.);return;}" +
         "if(viewMode>2.5&&viewMode<3.5){gl_FragColor=vec4(vec3(glyph/94.),1.);return;}" +
