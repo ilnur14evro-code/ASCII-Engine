@@ -15,14 +15,20 @@ out.add_rope_dimension_count(32)
 out.add_layer_norm_rms_eps(1e-5)
 out.add_tokenizer_model("llama")
 tokens = ["<unk>", "<s>", "</s>"] + [f"<0x{i:02X}>" for i in range(256)] + ["▁", "a"]
+force_eos = "--eos" in sys.argv
+if force_eos:
+    tokens[0], tokens[2] = tokens[2], tokens[0]
 out.add_token_list(tokens)
-out.add_token_types([2, 3, 3] + [6]*256 + [1, 1])
+out.add_token_types(([3, 3, 2] if force_eos else [2, 3, 3]) + [6]*256 + [1, 1])
 out.add_token_scores([0.0]*len(tokens))
 out.add_bos_token_id(1)
-out.add_eos_token_id(2)
-out.add_unk_token_id(0)
+out.add_eos_token_id(0 if force_eos else 2)
+out.add_unk_token_id(2 if force_eos else 0)
 rng = np.random.default_rng(42)
 def matrix(name, rows, cols):
+    if force_eos and name == "output":
+        out.add_tensor("output.weight", np.zeros((rows, cols), dtype=np.float32))
+        return
     out.add_tensor(name + ".weight", rng.normal(0, .02, (rows, cols)).astype(np.float32))
 
 for name in ("token_embd", "output"):

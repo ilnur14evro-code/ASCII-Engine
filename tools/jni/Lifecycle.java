@@ -28,7 +28,7 @@ public final class Lifecycle {
             expect(unload(first), 0);
             cancel(77);
         } finally { java.nio.file.Files.deleteIfExists(broken); }
-        if (args.length == 1) {
+        if (args.length >= 1) {
             java.nio.file.Path tiny = java.nio.file.Paths.get(args[0]);
             java.nio.file.Path truncated = java.nio.file.Files.createTempFile("cut", ".gguf");
             try {
@@ -69,6 +69,16 @@ public final class Lifecycle {
                 memory("unloaded", i);
                 cancel(request);
             }
+        }
+        if(args.length==2){
+            expect(begin(first, 199),0);
+            expect(load(first,199,args[1],Long.MAX_VALUE,new long[6]),0);
+            NativeBridge.Stream eos=new NativeBridge.Stream();
+            expect(NativeBridge.generate(first,199,new byte[]{97},8,eos),1);
+            if(eos.tokens!=0)throw new AssertionError("EOS leaked");
+            expect(unload(first),0);
+            cancel(199);
+            System.out.println("EOS OK");
         }
         expect(begin(first, 1), 0);
         expect(begin(first, 2), -2);
