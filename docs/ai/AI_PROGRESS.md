@@ -81,3 +81,6 @@ d307bbe: EOS OK, JNI lifecycle OK. Отмена в ходе выдачи про�
 
 ### AI-009 · IMPLEMENTED · CHECK_PENDING
 Главная → ИИ-ассистент. SQLite по проектам, сохранение сессии при смене конфигурации, Markdown, Lua, копирование, отмена и повтор. Используется модель по умолчанию; история локальная, контекст AI-019 не включён. AI-010 не начат.
+
+### AI-009 · TESTED (host) · [51121702068](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51121702068)
+41a7684: Chat code extraction OK, JNI lifecycle OK. Отдельно проверены SQL-запросы истории. Пересоздание экрана на Android не подтверждено. AI-010 не начат.
