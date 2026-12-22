@@ -117,3 +117,6 @@ ToolRegistry: два входа, схемы, права, журнал, защи�
 
 ### AI-012 · IMPLEMENTED · CHECK_PENDING
 Семь инструментов чтения в /tool, область пересоздаётся при выборе проекта. Локальный поиск без индекса. AI-013 не начат.
+
+### AI-012 · TESTED (host) · [51137607639](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51137607639)
+d9fa1a0: ToolRegistry OK, JNI lifecycle OK. Все семь операций чтения проверены на хосте. AI-013 не начат.
