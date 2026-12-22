@@ -45,9 +45,7 @@ public final class EngineFiles {
         File existing = p.toAbsolutePath().toFile();
         while (existing != null && !existing.exists()) existing = existing.getParentFile();
         if (existing == null) throw new IOException("Каталог хранения недоступен");
-        long available;
-        try { available = new android.os.StatFs(existing.getAbsolutePath()).getAvailableBytes(); }
-        catch (IllegalArgumentException e) { throw new IOException("Не удалось проверить свободное место", e); }
+        long available = existing.getUsableSpace();
         if (available < bytes) throw new IOException("Недостаточно места");
     }
     public static long transfer(InputStream in, OutputStream out, long limit) throws IOException {
