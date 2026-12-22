@@ -248,6 +248,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             surface.exportTextAsync("",text->{try{EngineFiles.text(target,text);}catch(IOException e){failure.failed(e);}});
             return LuaValue.TRUE;
         });
+        lua.bind("ascii","stability",a->{surface.stability((float)EngineMath.clamp(d(a,1),0,1));return none();});
         lua.bind("graphics","paletteMode",a->{int mode=i(a,1);if(mode<0||mode>4)throw new LuaError("Режим палитры 0–4");surface.paletteMode(mode);return none();});
         lua.bind("graphics","colorMode",a->{color=a.checkboolean(1);return none();});
         lua.bind("camera","set",a->{camX=d(a,1);camY=d(a,2);camZ=d(a,3);yaw=a.optdouble(4,0);pitch=a.optdouble(5,0);return none();});
