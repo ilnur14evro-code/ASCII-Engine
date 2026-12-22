@@ -89,6 +89,10 @@ public final class Projects {
     }
     public void saveFile(Path project,String relative,String data) throws IOException {
         check(project); Path f=EngineFiles.resolve(project,relative);
+        if(f.equals(project.resolve("manifest.json"))){
+            ProjectManifest next=ProjectManifest.parse(data);
+            if(!next.id.equals(ProjectManifest.read(project).id))throw new IOException("Нельзя менять ID проекта");
+        }
         if(Files.exists(f)) {
             Path history=EngineFiles.resolve(fs.dir("backups"),"project-"+ProjectManifest.read(project).id+"/"+UUID.randomUUID());
             EngineFiles.copy(f,history.resolve("content"));

@@ -173,12 +173,12 @@ public class Main extends Activity {
         line("ASCII Engine · мастерская");
         line("Создайте проект, напишите Lua и запустите его прямо в редакторе.");
         button("＋ Создать игру → редактор",this::newProject);
-        if(project!=null&&Files.isDirectory(project))button("Продолжить · "+ProjectManifest.read(project).title,()->openProject(project));
+        if(project!=null&&Files.isDirectory(project))resumeButton(project);
         else {
             for(String id:projects.recent()) {
                 Path recent=EngineFiles.resolve(fs.dir("projects"),id);
                 if(Files.isRegularFile(recent.resolve("manifest.json"))) {
-                    button("Продолжить · "+ProjectManifest.read(recent).title,()->openProject(recent));
+                    resumeButton(recent);
                     break;
                 }
             }
@@ -349,6 +349,26 @@ public class Main extends Activity {
             new AlertDialog.Builder(this).setTitle("Начальный код").setItems(new String[]{"Начать с примера · можно сразу запустить","Пустой файл · написать с нуля"},(d,n)->safe(()->openProject(projects.create(name,n==0)))).show();
         }));
     }
+    private void resumeButton(Path p){
+        try{button("Продолжить · "+ProjectManifest.read(p).title,()->openProject(p));}
+        catch(IOException ex){repairButton(p,ex);}
+    }
+    private void repairButton(Path p,IOException ex){
+        String id=p.getFileName().toString();
+        line(id+" · "+ex.getMessage());
+        if(!(ex.getCause() instanceof org.json.JSONException))return;
+        button("Восстановить manifest.json · "+id,()->confirm("Восстановить описание проекта?",
+            "Сохраним повреждённый файл в backups. Создадим новое описание с именем папки и входом main.lua. Версия и автор будут сброшены. Код не изменится.",()->{
+                ProjectManifest.validId(id);
+                Path f=p.resolve("manifest.json");
+                if(Files.isSymbolicLink(p)||Files.isSymbolicLink(f)||Files.isSymbolicLink(p.resolve("main.lua"))||!Files.isRegularFile(p.resolve("main.lua")))throw new IOException("Нужен существующий main.lua");
+                try{ProjectManifest.read(p);return;}catch(IOException err){if(!(err.getCause() instanceof org.json.JSONException))throw err;}
+                EngineFiles.copy(f,EngineFiles.resolve(fs.dir("backups"),"manifest-"+java.util.UUID.randomUUID()+".json"));
+                ProjectManifest fixed=new ProjectManifest();fixed.id=id;fixed.title=id;fixed.save(p);
+                if(p.equals(project))buffers.remove("manifest.json");
+                show("projects");
+            }));
+    }
     private void openProject(Path p)throws Exception{
         flush();editor=null;project=p;file=ProjectManifest.read(p).entry;buffers.clear();tabs.clear();tabs.add(file);show("editor");
         Path draft=draftPath(file);
@@ -362,6 +382,11 @@ public class Main extends Activity {
         button("Создать проект",this::newProject);
         line("Для своей игры откройте «Код». Для проверки нажмите «Запуск». Кнопка «Собрать .agame» создаёт пакет игры, а не APK.");
         button("Импорт проекта (.aproject)",()->openDocument(OPEN_PACKAGE,"*/*"));
+        try(java.nio.file.DirectoryStream<Path> dirs=Files.newDirectoryStream(fs.dir("projects"))){
+            for(Path dir:dirs)if(!Files.isSymbolicLink(dir)&&Files.isRegularFile(dir.resolve("manifest.json"),java.nio.file.LinkOption.NOFOLLOW_LINKS)){
+                try{ProjectManifest.read(dir);}catch(IOException err){repairButton(dir,err);}
+            }
+        }
         List<Path> list=projects.list();list.sort((a,b)->{
             try{return ProjectManifest.read(a).title.compareToIgnoreCase(ProjectManifest.read(b).title);}catch(IOException e){return 0;}
         });
