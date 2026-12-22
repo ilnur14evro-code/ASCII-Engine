@@ -96,3 +96,6 @@ d307bbe: EOS OK, JNI lifecycle OK. Отмена в ходе выдачи про�
 
 ### AI-010 · CHECK_PENDING
 [Контрольный запуск de5a1c3](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51126270958). Дополнены только тесты границ и восстановления профилей. APK повторно не запрашивался. AI-011 не начат.
+
+### AI-010 · CHECK_PENDING · [51126270958](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51126270958)
+Контрольный APK и публикация SUCCESS. Исходники de5a1c3f0426fc6e363a63746df733b930875bf0. SHA-256 APK 3a6980faf6cd5862d2f6e8a5d2e97b4a572c74cb629b4f25d6d70f8b7a4dfe05. lifecycle: in_progress. AI-011 не начат.
