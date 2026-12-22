@@ -3,6 +3,7 @@ package dev.ascii.engine.ai.inference;
 final class NativeBridge {
     static { System.loadLibrary("ascii_ai"); }
     private NativeBridge() {}
+    static native int probe(long session, long request, String path);
     static native int load(long session, long request, String path, long budget, long[] info);
     static native int unload(long session);
     static native long open();

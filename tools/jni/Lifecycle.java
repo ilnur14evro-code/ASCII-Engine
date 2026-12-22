@@ -44,6 +44,7 @@ public final class Lifecycle {
                 long request = 100+i;
                 long[] info = new long[6];
                 expect(begin(first, request), 0);
+                expect(probe(first, request, args[0]), 0);
                 expect(load(first, request, args[0], Long.MAX_VALUE, info), 0);
                 if (info[0]<=0 || info[3]<=0 || info[3]>2048) throw new AssertionError();
                 if (info[1]!=1 || info[2]!=64 || info[3]!=512) throw new AssertionError();

@@ -85,8 +85,8 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(unload)(JNIEnv*, jclass, jlong id) 
     } catch (...) { return failed; }
 }
 
-extern "C" JNIEXPORT jint JNICALL JNI_METHOD(load)(JNIEnv* env, jclass, jlong id, jlong request,
-                                                    jstring path, jlong budget, jlongArray info) noexcept {
+static jint readModel(JNIEnv* env, jlong id, jlong request,
+                                                    jstring path, jlong budget, jlongArray info, bool onlyProbe) noexcept {
     try {
         std::lock_guard lock(lifecycle);
         if (!id || id != active || request <= 0 || !path || !info || env->GetArrayLength(info)<6) return invalid;
@@ -131,6 +131,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(load)(JNIEnv* env, jclass, jlong id
         env->SetLongArrayRegion(info,0,6,values);
         if (env->ExceptionCheck()) return failed;
         probe.reset();
+        if (onlyProbe) return running.load()==request ? 0 : cancelled;
         if (needed>budget) return -5;
         if (running.load()!=request) return cancelled;
         params.no_alloc = false;
@@ -151,4 +152,14 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(load)(JNIEnv* env, jclass, jlong id
         return 0;
     } catch (const std::bad_alloc&) { return -5; }
       catch (...) { return failed; }
+}
+
+extern "C" JNIEXPORT jint JNICALL JNI_METHOD(load)(JNIEnv* env, jclass, jlong id, jlong request,
+        jstring path, jlong budget, jlongArray info) noexcept {
+    return readModel(env,id,request,path,budget,info,false);
+}
+extern "C" JNIEXPORT jint JNICALL JNI_METHOD(probe)(JNIEnv* env, jclass, jlong id, jlong request,
+        jstring path) noexcept {
+    auto info = env->NewLongArray(6);
+    return info ? readModel(env,id,request,path,INT64_MAX,info,true) : failed;
 }

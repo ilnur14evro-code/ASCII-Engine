@@ -48,3 +48,6 @@ CHECK_PENDING
 
 ### AI-004 · TESTED · [51107847239](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51107847239)
 Контрольные lifecycle, apk и publish успешны. Исходники 08dd5e66c479576908c7d96e7c725e57b507df17. ASCIIEngine-debug.apk SHA-256 0b4fa77a68c80fdc59cf238ba49184b21a164405dbb0e4f317173b93a3d85443. Загрузка и выгрузка GGUF приняты на host, не VERIFIED_ON_DEVICE. Следующий AI-005 не начат.
+
+### AI-005 · IMPLEMENTED · CHECK_PENDING
+Настройки → Импорт модели GGUF. Приватный процесс :modelimport, SAF, поток, SHA-256, native probe без загрузки весов. Проверить [jni-test] и реальный SAF. AI-006 не начат.

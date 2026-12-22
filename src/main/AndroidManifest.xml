@@ -20,5 +20,6 @@
                 <data android:scheme="content" android:mimeType="application/x-ascii-engine"/>
             </intent-filter>
         </activity>
+        <activity android:name="dev.ascii.engine.ai.inference.ImportActivity" android:exported="false" android:process=":modelimport" android:configChanges="orientation|screenSize|keyboardHidden"/>
     </application>
 </manifest>

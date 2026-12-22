@@ -899,6 +899,7 @@ public class Main extends Activity {
             message("Проверка",r1.ok()?"Ошибок нет":android.text.TextUtils.join("\n",r1.errors));}));
     }
     private void settings(){
+        button("Импорт модели GGUF",()->startActivity(new Intent(this,dev.ascii.engine.ai.inference.ImportActivity.class)));
         SharedPreferences p=getPreferences(0);
         button("Доверенные ключи · импорт DER",()->openDocument(TRUST_KEY,"*/*"));
         button("Ключ подписи · PKCS#8 DER",()->openDocument(SIGN_KEY,"*/*"));
