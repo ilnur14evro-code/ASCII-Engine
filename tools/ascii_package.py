@@ -116,6 +116,8 @@ def inspect(path, public_key=None):
         project_id(m["id"])
         expected = {"package.json"}
         if "signature.bin" in names:
+            if z.getinfo("signature.bin").file_size > 65536:
+                raise ValueError("Signature too large")
             expected.add("signature.bin")
             if public_key:
                 with tempfile.NamedTemporaryFile() as sig:
