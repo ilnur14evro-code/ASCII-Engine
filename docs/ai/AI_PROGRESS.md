@@ -14,3 +14,6 @@
 
 ### AI-002 · повторная проверка
 Run 51093969849 остановился до CMake: setup-android запросил отсутствующий пакет tools. Используем SDK runner и явные версии NDK/CMake с JDK 17. Запрещена цель ggml-rpc (см. https://github.com/ggml-org/llama.cpp/security/advisories). Наличие исправлений GGUF не подтверждено. До зелёного native и проверки лицензий этап не принят.
+
+### AI-002 · проверка зависимостей a94e014
+[Native 51095342321](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51095342321): checkout, Java и SDK успешны, статус native на момент записи: in_progress. Текст MIT в assets совпал с LICENSE закреплённого upstream (1078 символов). Проверены правила линковки CPU, см. AI_TESTING. До сверки фактических DT_NEEDED и уведомлений поставляемых библиотек приёмка открыта. Не перезапускать эту сборку из-за изменений документации. AI-003 не начат.
