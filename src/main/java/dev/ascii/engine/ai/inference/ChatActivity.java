@@ -25,6 +25,13 @@ public final class ChatActivity extends Activity {
         boolean toolCall,toolEos;
         dev.ascii.engine.ai.tools.ToolRegistry tools;
         void bindTools(){ tools=dev.ascii.engine.ai.tools.ToolRegistry.project(app.getFilesDir().toPath().resolve("ASCIIEngine/projects"),project,this::approve); }
+        android.text.SpannableString highlight(String details){
+            android.text.SpannableString s=new android.text.SpannableString(details);
+            java.util.regex.Matcher lines=java.util.regex.Pattern.compile("(?m)^[+-] .*").matcher(details);
+            while(lines.find())s.setSpan(new android.text.style.ForegroundColorSpan(
+                details.charAt(lines.start())=='+'?0xff29994c:0xffdd4343),lines.start(),lines.end(),33);
+            return s;
+        }
         boolean approve(String details)throws Exception{
             java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);
             java.util.concurrent.atomic.AtomicBoolean yes=new java.util.concurrent.atomic.AtomicBoolean();
@@ -32,7 +39,7 @@ public final class ChatActivity extends Activity {
                 ChatActivity owner=screen;
                 if(owner==null||owner.isFinishing()||owner.isDestroyed()||stopping||!busy){latch.countDown();return;}
                 android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(owner)
-                    .setTitle("Изменить проект?").setMessage(details)
+                    .setTitle("Изменить проект?").setMessage(highlight(details))
                     .setNegativeButton("Отмена",null)
                     .setPositiveButton("Разрешить один раз",(d,i)->yes.set(screen==owner&&!stopping&&busy))
                     .create();
@@ -99,7 +106,7 @@ public final class ChatActivity extends Activity {
                 m.getData().putBoolean("toolCall",toolCall);
                 m.getData().putString("prompt",toolCall?
                     "Return exactly one JSON tool call with id, name, arguments. Use id "+serial+
-                    " as a string. String args; page/start/count from 1, root path is dot. Use get_file_info sha256. Encode LF %0A, quotes %22, backslash %5C, percent %25 in text and before. Available: "+tools.schemas()+"\nTask: "+question.substring(6):question);
+                    " as a string. String args; page/start/count from 1, root path is dot. Use get_file_info sha256. apply_patch line=1-based or 0 for unique fragment, before=exact source, text=replacement. undo_patch reverts latest patch. Encode LF %0A, quotes %22, backslash %5C, percent %25 in text and before. Available: "+tools.schemas()+"\nTask: "+question.substring(6):question);
             }
             try{service.send(m);}catch(RemoteException e){onServiceDisconnected(null);}
         }

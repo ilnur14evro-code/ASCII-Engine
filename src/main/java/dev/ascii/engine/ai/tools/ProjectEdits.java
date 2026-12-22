@@ -25,6 +25,9 @@ final class ProjectEdits {
         return s.toString();
     }
     void install(ToolRegistry r,Set<String> allow){
+        allow.add("apply_patch");allow.add("undo_patch");
+        r.register("apply_patch",m->patch(m,false),"path","sha256","line","before","text");
+        r.register("undo_patch",m->patch(m,true),"path","sha256");
         for(String op:Arrays.asList("create_file","create_directory","edit_file","write_file","move_file","rename_file","delete_file")){
             allow.add(op);
             List<String> keys=new ArrayList<>();keys.add("path");
@@ -103,5 +106,66 @@ final class ProjectEdits {
                 default:throw new IOException();
             }
         });
+    }
+
+    private final Map<String,Change> undo=new HashMap<>();
+    static final class Change {
+        int offset;String before,after,hash;
+    }
+    static String diff(String prefix,String text){
+        return prefix+text.replace("\r","␍").replace("\n","↵\n"+prefix);
+    }
+    private synchronized String patch(Map<String,String> m,boolean reverse)throws Exception{
+        String name=m.get("path"),sha=m.get("sha256");
+        Path f=target(files.resolve("ASCIIEngine/projects").resolve(id),name);
+        if(!Files.isRegularFile(f,NOFOLLOW_LINKS)||Files.size(f)>4194304)throw new IOException();
+        byte[] raw=Files.readAllBytes(f);
+        if(!digest(raw).equals(sha))throw new IOException("stale");
+        String source=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(raw)).toString();
+        Change change=new Change();
+        if(reverse){
+            Change saved=undo.get(name);
+            if(saved==null||!sha.equals(saved.hash))throw new IOException();
+            change.before=saved.after;change.after=saved.before;change.offset=saved.offset;
+        }else{
+            change.before=decode(m.get("before"));change.after=decode(m.get("text"));
+            if(change.before.isEmpty()||change.before.equals(change.after))throw new IOException();
+            int line=Integer.parseInt(m.get("line"));
+            if(line<0)throw new IOException();
+            int pos=0;
+            for(int i=1;i<line;i++){
+                pos=source.indexOf('\n',pos)+1;
+                if(pos==0)throw new IOException();
+            }
+            int at=source.indexOf(change.before,pos);
+            int end=line==0?-1:source.indexOf('\n',pos);
+            int other=at<0?-1:source.indexOf(change.before,at+1);
+            if(at<0||(end>=0&&at>end)||(other>=0&&(end<0||other<=end)))throw new IOException("ambiguous");
+            change.offset=at;
+        }
+        int at=change.offset;
+        if(!source.startsWith(change.before,at))throw new IOException();
+        String next=source.substring(0,at)+change.after+source.substring(at+change.before.length());
+        byte[] preview=next.getBytes(StandardCharsets.UTF_8);
+        if(preview.length>4194304||!next.equals(new String(preview,StandardCharsets.UTF_8)))throw new IOException();
+        change.hash=digest(preview);
+        int row=1;
+        for(int i=0;i<at;i++)if(source.charAt(i)=='\n')row++;
+        String details=(reverse?"Отменить правку":"Применить правку")+" · "+id+"/"+name+
+            "\n@@ "+row+":"+(at-source.lastIndexOf('\n',at-1))+" @@\n"+
+            diff("- ",change.before)+"\n"+diff("+ ",change.after);
+        if(!approval.confirm(details))throw new IOException("denied");
+        new ProjectHistory(files,id,128L*1024*1024).transaction(stage->{
+            Path dest=target(stage,name);
+            if(!Arrays.equals(raw,Files.readAllBytes(dest)))throw new IOException("conflict");
+            Files.write(dest,preview,StandardOpenOption.TRUNCATE_EXISTING);
+        });
+        if(reverse)undo.remove(name);else undo.put(name,change);
+        return change.hash;
+    }
+    static String digest(byte[] raw)throws Exception{
+        StringBuilder s=new StringBuilder();
+        for(byte v:MessageDigest.getInstance("SHA-256").digest(raw))s.append(String.format(Locale.ROOT,"%02x",v&255));
+        return s.toString();
     }
 }
