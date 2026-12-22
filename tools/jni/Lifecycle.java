@@ -24,6 +24,17 @@ public final class Lifecycle {
             expect(unload(first), 0);
             cancel(77);
         } finally { java.nio.file.Files.deleteIfExists(broken); }
+        if (args.length == 1) {
+            for (int i=0; i<3; ++i) {
+                long request = 100+i;
+                long[] info = new long[6];
+                expect(begin(first, request), 0);
+                expect(load(first, request, args[0], Long.MAX_VALUE, info), 0);
+                if (info[0]<=0 || info[3]<=0 || info[3]>2048) throw new AssertionError();
+                expect(unload(first), 0);
+                cancel(request);
+            }
+        }
         expect(begin(first, 1), 0);
         expect(begin(first, 2), -2);
         cancel(2);
