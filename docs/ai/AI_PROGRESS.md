@@ -29,3 +29,6 @@ Run 51093969849 остановился до CMake: setup-android запроси�
 
 ### AI-003 · TESTED (host + ARM64 build)
 Run 51096620505: 83/83, javac Android 35, все пять экспортов JNI подтверждены. Run 51097001711 (add501e), lifecycle: SUCCESS — отмена, конфликт владения, двойное закрытие и устаревшие дескрипторы прошли JVM -Xcheck:jni. Не повторять ARM64 без изменения кода. Android UI и Binder требуют отдельной проверки на устройстве. AI-004 не начат.
+
+### AI-004 · IMPLEMENTED, приёмка открыта
+Приватный LOAD/UNLOAD, metadata no_alloc, оценка RAM, mmap, проверка тензоров и RAII. Контрольный push запускает APK и lifecycle. Внести SHA исходников и APK из Record checkpoint hashes. Требуются реальная модель, повторные циклы, пик PSS и проверки устройства. AI-005 не начат.

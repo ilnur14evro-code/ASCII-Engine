@@ -55,7 +55,7 @@ jobs:
           test -n "$bridge"
           nm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           "$nm" -D --defined-only "$bridge" > native-check/exports
-          for method in open begin check cancel close; do
+          for method in open begin check cancel close load unload; do
             symbol="Java_dev_ascii_engine_ai_inference_NativeBridge_$method"
             grep -Fw "$symbol" native-check/java/*.h
             grep -Fw "$symbol" native-check/exports
@@ -84,9 +84,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Install pinned native toolchain
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358' 'cmake;3.31.6'
       - name: Test package tools
         run: python3 -m unittest discover -s tools/tests -v
       - run: gradle assembleDebug testDebugUnitTest lintDebug --continue
+      - name: Record checkpoint hashes
+        if: always()
+        run: |
+          echo "$GITHUB_SHA"
+          sha256sum build/outputs/apk/debug/*.apk
       - name: Print lint diagnostics
         if: always()
         run: |

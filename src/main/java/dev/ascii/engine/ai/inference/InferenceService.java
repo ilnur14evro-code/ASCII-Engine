@@ -8,7 +8,7 @@ import java.util.concurrent.ExecutorService;
 
 /** Bound, private process. Only the worker touches the backend lifecycle. */
 public final class InferenceService extends Service {
-    public static final int OPEN=1, CHECK=2, CANCEL=3, CLOSE=4;
+    public static final int OPEN=1, CHECK=2, CANCEL=3, CLOSE=4, LOAD=5, UNLOAD=6;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
     private final Messenger port = new Messenger(new Handler(Looper.getMainLooper(), this::receive));
@@ -28,7 +28,7 @@ public final class InferenceService extends Service {
         Bundle data = new Bundle();
         data.putLong("requestId", id);
         data.putString("status", status == 0 ? "OK" : status == -1 ? "INVALID_REQUEST"
-                : status == -2 ? "CONFLICT" : status == -4 ? "CANCELLED" : "CHECK_FAILED");
+                : status == -2 ? "CONFLICT" : status == -5 ? "LOW_MEMORY" : status == -6 ? "UNSUPPORTED_MODEL" : status == -4 ? "CANCELLED" : "CHECK_FAILED");
         out.setData(data);
         try { to.send(out); } catch (RemoteException ignored) { /* death releases owner */ }
     }
@@ -44,7 +44,7 @@ public final class InferenceService extends Service {
         if (to == null) return true;
         int op = msg.what, passes = msg.arg1;
         long id = msg.getData().getLong("requestId");
-        if (dead || id <= 0 || op < OPEN || op > CLOSE) {
+        if (dead || id <= 0 || op < OPEN || op > UNLOAD) {
             reply(to, op, id, -1); return true;
         }
         if (owner == null && op == OPEN && !closing) {
@@ -63,12 +63,15 @@ public final class InferenceService extends Service {
         if (closing || pending != 0 || id <= last || (op == OPEN) != (session == 0)) {
             reply(to, op, id, -2); return true;
         }
+        String key = msg.getData().getString("modelId");
         pending = last = id;
-        WORK.execute(() -> execute(to, op, id, passes));
+        WORK.execute(() -> execute(to, op, id, passes, key));
         return true;
     }
 
-    private void execute(Messenger to, int op, long id, int passes) {
+    private void execute(Messenger to, int op, long id, int passes, String key) {
+        long[] info = new long[6];
+        long before = op == LOAD || op == UNLOAD ? Debug.getPss() : 0;
         int result = -3;
         try {
             if (dead || stopped == id) result = -4;
@@ -81,7 +84,10 @@ public final class InferenceService extends Service {
                 if (result == 0) {
                     armed = id;
                     try {
-                        result = stopped == id ? -4 : NativeBridge.check(session, id, passes);
+                        if (stopped == id) result = -4;
+                        else if (op == LOAD) result = load(key, id, info);
+                        else if (op == UNLOAD) result = NativeBridge.unload(session);
+                        else result = NativeBridge.check(session, id, passes);
                     } finally {
                         NativeBridge.cancel(id);
                         armed = 0;
@@ -89,13 +95,42 @@ public final class InferenceService extends Service {
                 }
             }
         } catch (LinkageError | RuntimeException ex) { result = -3; }
+        if (op == LOAD || op == UNLOAD)
+            android.util.Log.i("AsciiMemory", "PSS KiB " + before + " -> " + Debug.getPss()
+                    + " estimate bytes " + info[0]);
         final int rc = result;
         MAIN.post(() -> {
             pending = 0;
-            int status = stopped == id ? -4 : rc;
+            int status = stopped == id && op != UNLOAD ? -4 : rc;
+            if (op == LOAD && rc == 0 && status == -4) {
+                WORK.execute(() -> {
+                    NativeBridge.unload(session);
+                    reply(to, op, id, -4);
+                });
+                return;
+            }
             if (op == OPEN && status != 0) release();
             reply(to, op, id, status);
         });
+    }
+
+    private int load(String key, long id, long[] info) {
+        if (key == null || !key.matches("[0-9a-f]{64}")) return -1;
+        java.io.File file = new java.io.File(getFilesDir(), "ai/models/" + key);
+        try {
+            if (!file.isFile() || !file.equals(file.getCanonicalFile())) return -1;
+            android.app.ActivityManager.MemoryInfo mem = new android.app.ActivityManager.MemoryInfo();
+            getSystemService(android.app.ActivityManager.class).getMemoryInfo(mem);
+            if (mem.lowMemory) return -5;
+            return NativeBridge.load(session, id, file.getPath(),
+                    mem.availMem - Math.max(mem.threshold, 384L << 20), info);
+        } catch (java.io.IOException ex) { return -3; }
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL
+                || level >= TRIM_MEMORY_MODERATE) release();
     }
 
     private int closeStatus;

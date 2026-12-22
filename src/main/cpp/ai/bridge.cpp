@@ -1,4 +1,8 @@
 #include <jni.h>
+#include <memory>
+#include <cstring>
+#include <fstream>
+#include <cstdint>
 #include <llama.h>
 #include <ggml.h>
 #include <atomic>
@@ -8,6 +12,14 @@
 // One backend per inference process. Cancellation never waits on the worker lock.
 namespace {
 std::mutex lifecycle;
+using Model = std::unique_ptr<llama_model, decltype(&llama_model_free)>;
+using Context = std::unique_ptr<llama_context, decltype(&llama_free)>;
+Model model(nullptr, llama_model_free);
+Context context(nullptr, llama_free);
+void unloadModel() {
+    context.reset();
+    model.reset();
+}
 jlong serial = 0, active = 0;
 std::atomic<jlong> running{0};
 constexpr jlong invalid = -1, conflict = -2, failed = -3, cancelled = -4;
@@ -30,6 +42,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(close)(JNIEnv*, jclass, jlong id) n
         if (id != active) return 0;
         running.store(0);
         active = 0;
+        unloadModel();
         llama_backend_free();
         return 0;
     } catch (...) { return failed; }
@@ -61,4 +74,78 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(check)(JNIEnv*, jclass, jlong id, j
         }
         return running.load() == request ? 0 : cancelled;
     } catch (...) { return failed; }
+}
+
+extern "C" JNIEXPORT jint JNICALL JNI_METHOD(unload)(JNIEnv*, jclass, jlong id) noexcept {
+    try {
+        std::lock_guard lock(lifecycle);
+        if (!id || id != active) return invalid;
+        unloadModel();
+        return 0;
+    } catch (...) { return failed; }
+}
+
+extern "C" JNIEXPORT jint JNICALL JNI_METHOD(load)(JNIEnv* env, jclass, jlong id, jlong request,
+                                                    jstring path, jlong budget, jlongArray info) noexcept {
+    try {
+        std::lock_guard lock(lifecycle);
+        if (!id || id != active || request <= 0 || !path || !info || env->GetArrayLength(info)<6) return invalid;
+        if (model) return conflict;
+        if (running.load()!=request) return cancelled;
+        char file[4096] = {};
+        if (env->GetStringUTFLength(path) >= sizeof(file)) return invalid;
+        env->GetStringUTFRegion(path,0,env->GetStringLength(path),file);
+        if (env->ExceptionCheck()) return failed;
+        std::ifstream input(file,std::ios::binary|std::ios::ate);
+        const int64_t bytes = input.tellg();
+        constexpr int64_t mib = 1048576;
+        if (bytes < 24 || bytes > 32LL*1024*mib) return failed;
+        input.seekg(0);
+        uint32_t header[2]{};
+        if (!input.read(reinterpret_cast<char*>(header),8) || header[0]!=0x46554747 ||
+            header[1]<2 || header[1]>3) return failed;
+        if (budget < bytes+512*mib) return -5;
+        auto params = llama_model_default_params();
+        params.n_gpu_layers = 0;
+        params.use_mmap = llama_supports_mmap();
+        params.no_alloc = true;
+        params.progress_callback_user_data = &request;
+        params.progress_callback = [](float,void* arg) {
+            return running.load()==*static_cast<jlong*>(arg);
+        };
+        Model probe(llama_model_load_from_file(file,params),llama_model_free);
+        if (running.load()!=request) return cancelled;
+        if (!probe) return -6;
+        char arch[64]{};
+        int len = llama_model_meta_val_str(probe.get(),"general.architecture",arch,sizeof(arch));
+        int layers = llama_model_n_layer(probe.get()), emb = llama_model_n_embd(probe.get());
+        int train = llama_model_n_ctx_train(probe.get());
+        if (len<=0 || len>=int(sizeof(arch)) || layers<1 || layers>256 || emb<1 || emb>32768 ||
+            train<1 || llama_model_size(probe.get())>uint64_t(bytes)) return -6;
+        int tokens = train<2048 ? train : 2048;
+        // Full-width FP16 K+V allowance plus recurrent/compute and allocator slack.
+        int64_t needed = bytes + bytes/8 + 512*mib + 4LL*layers*emb*tokens;
+        jlong values[6] = {needed, layers, emb, tokens, params.use_mmap, train};
+        env->SetLongArrayRegion(info,0,6,values);
+        if (env->ExceptionCheck()) return failed;
+        probe.reset();
+        if (needed>budget) return -5;
+        if (running.load()!=request) return cancelled;
+        params.no_alloc = false;
+        params.check_tensors = true;
+        Model next(llama_model_load_from_file(file,params),llama_model_free);
+        if (running.load()!=request) return cancelled;
+        if (!next) return failed;
+        auto cfg = llama_context_default_params();
+        cfg.n_ctx=tokens;
+        cfg.n_threads=cfg.n_threads_batch=2;
+        cfg.n_batch=cfg.n_ubatch=tokens<128 ? tokens : 128;
+        Context ctx(llama_init_from_model(next.get(),cfg),llama_free);
+        if (running.load()!=request) return cancelled;
+        if (!ctx) return failed;
+        model=std::move(next);
+        context=std::move(ctx);
+        return 0;
+    } catch (const std::bad_alloc&) { return -5; }
+      catch (...) { return failed; }
 }

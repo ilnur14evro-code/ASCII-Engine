@@ -11,6 +11,19 @@ public final class Lifecycle {
         long first = open();
         if (first <= 0) throw new AssertionError();
         expect(open(), -2);
+        java.nio.file.Path broken = java.nio.file.Files.createTempFile("invalid", ".gguf");
+        try {
+            byte[] data = new byte[64];
+            java.nio.file.Files.write(broken, data);
+            expect(begin(first, 77), 0);
+            expect(load(first, 77, broken.toString(), Long.MAX_VALUE, new long[6]), -3);
+            data[0]=71; data[1]=71; data[2]=85; data[3]=70; data[4]=3;
+            java.nio.file.Files.write(broken, data);
+            expect(load(first, 77, broken.toString(), 1, new long[6]), -5);
+            expect(unload(first), 0);
+            expect(unload(first), 0);
+            cancel(77);
+        } finally { java.nio.file.Files.deleteIfExists(broken); }
         expect(begin(first, 1), 0);
         expect(begin(first, 2), -2);
         cancel(2);

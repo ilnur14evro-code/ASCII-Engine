@@ -13,3 +13,6 @@ ProjectCompiler.check(root) → Result.errors, compiled, cached, ok(); build(roo
 
 ### AI-003 · транспорт
 Явная привязка к InferenceService (:inference), Messenger, постоянный replyTo одного владельца до CLOSE. Bundle requestId: положительный long, для OPEN и CHECK строго возрастает. OPEN инициализирует llama без весов. CHECK arg1=1..16384 проверяет обратимость FP16 через ggml. CANCEL с тем же ID не создаёт второго ответа, прерывает CHECK между проходами; инициализация llama не прерываема внутри вызова, после отмены освобождается. CLOSE ставит освобождение после worker. Ответ what исходной команды, requestId и status; потеря Binder завершает задачу без повтора. Указатель или идентификатор native-сессии не пересекает IPC.
+
+### AI-004
+После OPEN: LOAD=5 с modelId (нижний hex SHA256, только уже доверенный файл files/ai/models/<id>), UNLOAD=6 без пути. Один контекст, до 2048 токенов, 2 CPU-потока. Прогноз: длина + 12,5% + 512 МиБ + 4 × слои × ширина × токены; резерв max(порог Android,384 МиБ). Это эвристика, не гарантия. LOW_MEMORY, UNSUPPORTED_MODEL либо CHECK_FAILED. AsciiMemory пишет PSS до и после, не пик. Импорт и установление доверия не входят в этап.
