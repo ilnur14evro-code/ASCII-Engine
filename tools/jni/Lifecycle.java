@@ -86,7 +86,6 @@ public final class Lifecycle {
             NativeBridge.Stream eos=new NativeBridge.Stream();
             expect(NativeBridge.generate(first,199,new byte[]{97},8,eos),1);
             if(eos.tokens!=0)throw new AssertionError("EOS leaked");
-            expect(unload(first),0);
             StringBuilder prefix=new StringBuilder();
             NativeBridge.Stream constrained=new NativeBridge.Stream(){
                 @Override void emit(String text){prefix.append(text);}
@@ -94,6 +93,7 @@ public final class Lifecycle {
             expect(NativeBridge.generate(first,199,new byte[]{97},5,constrained,dev.ascii.engine.ai.tools.ToolRegistry.GRAMMAR),0);
             if(!prefix.toString().startsWith("{"))throw new AssertionError(prefix);
             System.out.println("Tool grammar OK");
+            expect(unload(first),0);
             cancel(199);
             System.out.println("EOS OK");
         }
