@@ -10,6 +10,24 @@ from ascii_package import inspect, relative, tree_hash, write_package
 
 
 class PackageTests(unittest.TestCase):
+    def test_protect_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            script = root / "main.lua"
+            script.write_bytes(b"return 1")
+            with self.assertRaisesRegex(ValueError, "outside"):
+                write_package(root, script, "agame", "game-1", "1.0")
+            self.assertEqual(script.read_bytes(), b"return 1")
+
+    def test_signature_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / "a.agame"
+            with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("package.json", '{"schema":1,"api":1,"type":"agame","id":"game-1","files":[]}')
+                z.writestr("signature.bin", bytes(65537))
+            with self.assertRaisesRegex(ValueError, "Signature too large"):
+                inspect(f)
+
     def test_roundtrip(self):
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)

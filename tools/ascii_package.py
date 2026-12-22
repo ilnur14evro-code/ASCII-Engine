@@ -61,6 +61,13 @@ def sign(raw, key):
 def write_package(source, output, kind, ident, version, extra=None, key=None, key_id=None):
     if kind not in TYPES:
         raise ValueError("Unknown type")
+    root = pathlib.Path(source).resolve(strict=True)
+    target = pathlib.Path(output)
+    if not root.is_dir() or target.is_symlink() or ".." in target.parts and not target.parent.exists():
+        raise ValueError("Invalid source or output path")
+    destination = target.resolve()
+    if root == destination or root in destination.parents:
+        raise ValueError("Export outside the project directory")
     entries = files(source)
     index = []
     for name in sorted(entries):
@@ -109,6 +116,8 @@ def inspect(path, public_key=None):
         project_id(m["id"])
         expected = {"package.json"}
         if "signature.bin" in names:
+            if z.getinfo("signature.bin").file_size > 65536:
+                raise ValueError("Signature too large")
             expected.add("signature.bin")
             if public_key:
                 with tempfile.NamedTemporaryFile() as sig:

@@ -438,7 +438,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         }
         Frustum frustum=new Frustum(camX,camY,camZ,yaw,pitch,fov,getWidth()/(double)Math.max(1,getHeight()),fog);
         for(World.Body local:world.all()){
-            World.Body rendered=interpolate?world.interpolated(local,accum/fixedDelta):local;
+            World.Body rendered=interpolate?world.interpolated(local,Math.max(0,accum/fixedDelta)):local;
             World.Body b=transformed(rendered);double dx=b.x-camX,dy=b.y-camY,dz=b.z-camZ;
             SceneTools.Mesh mesh=meshes.get(b.id);SkeletalRig rig=rigs.get(b.id);
             double radius=(mesh==null?b.r:mesh.radius)*b.scale;
@@ -482,12 +482,12 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             Choreographer.getInstance().postFrameCallback(this);return;
         }
         lastFrame=now;
-        double dt=last==0?0:Math.min(.05,(now-last)*1e-9);last=now;frameMs=dt*1000;
+        double dt=last==0?0:FrameClock.delta(now-last);frameMs=last==0?0:(now-last)*1e-6;last=now;
         if(!paused)try{
             elapsed+=dt;accum+=dt;
             long physicsStart=System.nanoTime();double fixedLua=0;
             int steps=0;
-            while(accum>=fixedDelta&&steps++<8){
+            while(FrameClock.ready(accum,fixedDelta)&&steps++<8){
                 double step=fixedDelta;
                 Iterator<Map.Entry<Integer,Vehicle>> vi=vehicles.entrySet().iterator();
                 while(vi.hasNext()){Vehicle v=vi.next().getValue();try{if(!physicsPaused)v.step(world,terrain,ground,step);}catch(IllegalArgumentException e){vi.remove();}}
