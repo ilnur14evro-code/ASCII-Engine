@@ -126,3 +126,6 @@ ProjectHistory: полные точки, контроль SHA-256, восста�
 
 ### AI-013 · TESTED (ядро) · интеграция CHECK_PENDING
 [51138790601](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51138790601): History OK. Main запускает фоновое восстановление до доступа к проектам. Проверка нового пути запуска ожидается. AI-014 не начат.
+
+### AI-013 · TESTED (host) · [51140194906](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51140194906)
+9927222: History OK. Подтверждена проверка recoverAll на JVM. AI-014 не начат.
