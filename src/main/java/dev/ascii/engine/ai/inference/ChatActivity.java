@@ -23,13 +23,14 @@ public final class ChatActivity extends Activity {
         ChatActivity screen;
         Messenger service;
         boolean toolCall,toolEos;
-        final dev.ascii.engine.ai.tools.ToolRegistry tools=new dev.ascii.engine.ai.tools.ToolRegistry("text_sha256"::equals);
+        dev.ascii.engine.ai.tools.ToolRegistry tools;
+        void bindTools(){ tools=dev.ascii.engine.ai.tools.ToolRegistry.project(app.getFilesDir().toPath().resolve("ASCIIEngine/projects"),project); }
         String project,model="",question="",note="Подключение…",draft="";
         StringBuilder answer=new StringBuilder();
         long chat,serial;
         boolean bound,ready,busy,stopping;
         Session(Context app,String project){
-            this.app=app;settings=GenerationDialog.current(app);this.project=project;
+            this.app=app;settings=GenerationDialog.current(app);this.project=project;bindTools();
             db=app.openOrCreateDatabase("assistant.db",0,null);
             db.execSQL("CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,title TEXT)");
             db.execSQL("CREATE TABLE IF NOT EXISTS turns(id INTEGER PRIMARY KEY,chat INTEGER,role TEXT,body TEXT)");
@@ -39,7 +40,7 @@ public final class ChatActivity extends Activity {
             if(!bound)note="Сервис недоступен";
         }
         void selectProject(String name){
-            project=name;draft="";
+            project=name;bindTools();draft="";
             chat=app.getSharedPreferences("chat.selection",0).getLong(name,0);
             try(Cursor c=db.rawQuery("SELECT id FROM chats WHERE project=? ORDER BY (id=?) DESC,id DESC LIMIT 1",
                     new String[]{name,String.valueOf(chat)})){chat=c.moveToFirst()?c.getLong(0):0;}
@@ -81,7 +82,7 @@ public final class ChatActivity extends Activity {
                 m.getData().putBoolean("toolCall",toolCall);
                 m.getData().putString("prompt",toolCall?
                     "Return exactly one JSON tool call with id, name, arguments. Use id "+serial+
-                    " as a string. Available: "+tools.schemas()+"\nTask: "+question.substring(6):question);
+                    " as a string. String args; page/start/count from 1, root path is dot. Available: "+tools.schemas()+"\nTask: "+question.substring(6):question);
             }
             try{service.send(m);}catch(RemoteException e){onServiceDisconnected(null);}
         }
@@ -124,8 +125,16 @@ public final class ChatActivity extends Activity {
                 if(toolCall){
                     String raw=answer.toString();answer.setLength(0);
                     if(!stopping&&toolEos){
-                        dev.ascii.engine.ai.tools.ToolRegistry.Result result=tools.json(raw);
-                        answer.append(result.status).append(": ").append(result.data);
+                        dev.ascii.engine.ai.tools.ToolRegistry current=tools;
+                        new Thread(()->{
+                            dev.ascii.engine.ai.tools.ToolRegistry.Result result=current.json(raw);
+                            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                                if(!db.isOpen()||current!=tools)return;
+                                if(!stopping)answer.append(result.status).append(": ").append(result.data);
+                                finishTurn(stopping?"Остановлено":"Инструмент: "+result.status);
+                            });
+                        },"project-read").start();
+                        return true;
                     }else answer.append("Незавершённый вызов отклонён");
                 }
                 finishTurn(note);

@@ -114,3 +114,6 @@ ToolRegistry: два входа, схемы, права, журнал, защи�
 
 ### AI-011 · TESTED (host) · [51135950342](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51135950342)
 45b509e: ToolRegistry OK, Tool grammar OK, JNI lifecycle OK. Готовность подтверждена на хосте. AI-012 не начат.
+
+### AI-012 · IMPLEMENTED · CHECK_PENDING
+Семь инструментов чтения в /tool, область пересоздаётся при выборе проекта. Локальный поиск без индекса. AI-013 не начат.

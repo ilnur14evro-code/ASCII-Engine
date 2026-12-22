@@ -1,6 +1,9 @@
 package dev.ascii.engine.ai.tools;
 
 import java.util.*;
+import java.nio.file.*;
+import java.io.*;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import java.util.regex.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -107,5 +110,131 @@ public final class ToolRegistry {
             if(data!=null&&data.length()<=65536)return done(id,name,Status.OK,data);
         }catch(Exception ignored){ /* Never expose exception messages to model. */ }
         return done(id,name,Status.FAILED,"");
+    }
+
+    public static ToolRegistry project(Path base,String id){
+        Set<String> allow=new HashSet<>(Arrays.asList("text_sha256","list_files","read_file","read_lines",
+                "search_code","get_file_info","get_project_structure","find_definition"));
+        ToolRegistry tools=new ToolRegistry(allow::contains);
+        if(id==null||id.isEmpty()||id.equals(".")||id.equals("..")||id.matches("(?s).*[/:\\\\\\p{Cntrl}].*"))return tools;
+        ReaderScope scope=new ReaderScope(base.resolve(id));
+        tools.register("get_file_info",m->{
+            Path f=scope.file(m.get("path"));
+            return "bytes="+Files.size(f)+" modified_ms="+Files.getLastModifiedTime(f,NOFOLLOW_LINKS).toMillis();
+        },"path");
+        tools.register("read_file",m->{
+            int page=number(m,"page",100000);
+            return scope.read(m.get("path"),(page-1)*100+1,100);
+        },"path","page");
+        tools.register("read_lines",m->scope.read(m.get("path"),number(m,"start",10000000),number(m,"count",100)),
+                "path","start","count");
+        tools.register("list_files",m->scope.scan(m.get("path"),1,null,false,number(m,"page",100000)),"path","page");
+        tools.register("get_project_structure",m->scope.scan(".",32,null,false,number(m,"page",100000)),"page");
+        tools.register("search_code",m->scope.scan(".",32,m.get("query"),false,number(m,"page",100000)),"query","page");
+        tools.register("find_definition",m->scope.scan(".",32,m.get("name"),true,number(m,"page",100000)),"name","page");
+        return tools;
+    }
+    private static int number(Map<String,String> m,String key,int max){
+        String s=m.get(key);
+        if(!s.matches("[1-9][0-9]{0,7}")||Integer.parseInt(s)>max)throw new IllegalArgumentException();
+        return Integer.parseInt(s);
+    }
+    private static final class ReaderScope{
+        final Path root;
+        ReaderScope(Path root){this.root=root;}
+        Path resolve(String name)throws IOException{
+            Path base=root.getParent();
+            if(Files.isSymbolicLink(base.getParent())||Files.isSymbolicLink(base)||!Files.isDirectory(root,NOFOLLOW_LINKS))
+                throw new IOException();
+            if(name.equals("."))return root;
+            if(name.length()>1024||name.contains("\\")||name.contains(":"))throw new IOException();
+            Path p=root;
+            for(String part:name.split("/",-1)){
+                if(part.isEmpty()||part.equals(".")||part.equals(".."))throw new IOException();
+                p=p.resolve(part);
+                if(Files.isSymbolicLink(p))throw new IOException();
+            }
+            if(!p.toRealPath().startsWith(root.toRealPath()))throw new IOException();
+            return p;
+        }
+        Path file(String name)throws IOException{
+            Path f=resolve(name);
+            if(!Files.isRegularFile(f,NOFOLLOW_LINKS))throw new IOException();
+            return f;
+        }
+        BufferedReader open(Path f)throws IOException{
+            return new BufferedReader(new InputStreamReader(Files.newInputStream(f,StandardOpenOption.READ,NOFOLLOW_LINKS),
+                    StandardCharsets.UTF_8.newDecoder()));
+        }
+        String line(BufferedReader in)throws IOException{
+            StringBuilder v=new StringBuilder();
+            int ch;
+            while((ch=in.read())!=-1&&ch!='\n'){
+                if(ch==0||v.length()>=65536)throw new IOException();
+                v.append((char)ch);
+            }
+            if(ch==-1&&v.length()==0)return null;
+            if(v.length()>0&&v.charAt(v.length()-1)=='\r')v.setLength(v.length()-1);
+            return v.toString();
+        }
+        String read(String path,int start,int count)throws IOException{
+            try(BufferedReader in=open(file(path))){
+                StringBuilder out=new StringBuilder();
+                for(int n=1;n<start+count;n++){
+                    String row=line(in);
+                    if(row==null)return out.append("EOF").toString();
+                    if(n<start)continue;
+                    if(out.length()+row.length()>64000){
+                        if(out.length()==0)throw new IOException();
+                        return out.append("next_start=").append(n).toString();
+                    }
+                    out.append(n).append(": ").append(row).append('\n');
+                }
+                return out.append(in.read()==-1?"EOF":"next_start="+(start+count)).toString();
+            }
+        }
+        String scan(String path,int depth,String q,boolean definition,int page)throws IOException{
+            Path dir=resolve(path);
+            if(!Files.isDirectory(dir,NOFOLLOW_LINKS)||q!=null&&(q.isEmpty()||q.length()>256))throw new IOException();
+            Pattern def=null;
+            if(definition){
+                if(!q.matches("[a-zA-Z_][a-zA-Z0-9_]*"))throw new IOException();
+                def=Pattern.compile("^\\s*(?:local\\s+)?(?:function\\s+(?:[\\w]+[.:])*"+q+"\\s*\\(|(?:\\w+[.:])*"+q+"\\s*=\\s*function\\s*\\()");
+            }
+            List<String> names=new ArrayList<>();
+            try(java.util.stream.Stream<Path> stream=Files.walk(dir,depth)){
+                Iterator<Path> it=stream.iterator();
+                while(it.hasNext()){
+                    Path f=it.next();
+                    if(f.equals(dir)||Files.isSymbolicLink(f))continue;
+                    String rel=root.relativize(f).toString();
+                    if(names.size()>=10000||rel.length()>1024)throw new IOException();
+                    names.add(rel);
+                }
+            }
+            Collections.sort(names);
+            int skip=(page-1)*32,seen=0;
+            StringBuilder out=new StringBuilder();
+            for(String name:names){
+                Path f=resolve(name);
+                if(q==null){
+                    if(seen++<skip)continue;
+                    if(seen>skip+32)return out.append("next_page=").append(page+1).toString();
+                    out.append(name).append(Files.isDirectory(f,NOFOLLOW_LINKS)?"/\n":"\n");
+                }else if(Files.isRegularFile(f,NOFOLLOW_LINKS)&&name.matches("(?i).*\\.(lua|json|txt|md|glsl|frag|vert|xml|cfg|js|java|cpp|h)$")){
+                    try(BufferedReader in=open(f)){
+                        int n=0;
+                        for(String row;(row=line(in))!=null;){
+                            n++;
+                            if(definition?!def.matcher(row).find():!row.contains(q))continue;
+                            if(seen++<skip)continue;
+                            if(seen>skip+32)return out.append("next_page=").append(page+1).toString();
+                            out.append(name).append(':').append(n).append(": ").append(row,0,Math.min(400,row.length())).append('\n');
+                        }
+                    }
+                }
+            }
+            return out.append("EOF").toString();
+        }
     }
 }
