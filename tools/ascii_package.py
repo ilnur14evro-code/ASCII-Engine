@@ -61,7 +61,14 @@ def sign(raw, key):
 def write_package(source, output, kind, ident, version, extra=None, key=None, key_id=None):
     if kind not in TYPES:
         raise ValueError("Unknown type")
-    entries = files(source)
+    root = pathlib.Path(source).resolve(strict=True)
+    target = pathlib.Path(output)
+    if not root.is_dir() or target.is_symlink():
+        raise ValueError("Invalid source or output link")
+    destination = target.parent.resolve() / target.name
+    if destination == root or root in destination.parents:
+        raise ValueError("Package output must be outside the source directory")
+    entries = files(root)
     index = []
     for name in sorted(entries):
         p = entries[name]
