@@ -396,40 +396,18 @@ public class Main extends Activity {
         if(editor!=null&&editorStatus!=null)editorStatus.setText(editor.cursorPosition()+" · сохранено");
     }
     private void editorPage()throws Exception{
-        LinearLayout top=new LinearLayout(this);root.addView(top);
-        top.addView(makeButton("← Проекты",()->show("projects")));
-        top.addView(makeButton("Главная",()->show("home")));
-        TextView heading=label(ProjectManifest.read(project).title+" · "+file,16);
+        ProjectManifest manifest=ProjectManifest.read(project);
+        TextView heading=label(manifest.title+"  /  "+file,16);
+        heading.setSingleLine(true);heading.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         heading.setPadding(dp(12),dp(4),dp(12),dp(4));root.addView(heading);
-        TextView hint=label("Редактируйте код ниже. Изменения сохраняются автоматически.",13);
-        hint.setPadding(dp(12),0,dp(12),dp(4));root.addView(hint);
-        LinearLayout actions=new LinearLayout(this);
-        root.addView(actions);
+        LinearLayout actions=new LinearLayout(this);root.addView(actions);
+        actions.addView(makeButton("←",()->show("projects")),new LinearLayout.LayoutParams(0,-2,.45f));
+        actions.addView(makeButton("Файлы",this::fileTree),new LinearLayout.LayoutParams(0,-2,1));
         actions.addView(makeButton("Запуск",()->{
             flush();ProjectCompiler.Result result=compiler.check(project);
             if(result.ok())launch(project,null);else showCompileErrors(result);
         }),new LinearLayout.LayoutParams(0,-2,1));
-        actions.addView(makeButton("Собрать",()->buildGame(project)),new LinearLayout.LayoutParams(0,-2,1));
-        actions.addView(makeButton("Файлы",this::fileTree),new LinearLayout.LayoutParams(0,-2,1));
-        HorizontalScrollView bar=new HorizontalScrollView(this);LinearLayout row=new LinearLayout(this);bar.addView(row);root.addView(bar);
-        row.addView(makeButton("Клавиатура",()->{
-            android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
-            if(ime!=null)ime.toggleSoftInput(android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT,0);
-        }));
-        row.addView(makeButton("Сохранить",this::flush));
-        row.addView(makeButton("Проверить",this::checkProject));
-        row.addView(makeButton("Консоль",this::console));
-        row.addView(makeButton("Управление",()->controls("dev-"+ProjectManifest.read(project).id)));
-        row.addView(makeButton("Сцена",this::sceneEditor));
-        row.addView(makeButton("Поиск",this::search));
-        row.addView(makeButton("Заменить",this::replace));
-        row.addView(makeButton("Поиск в проекте",this::projectSearch));
-        row.addView(makeButton("Undo",()->editor.undo()));row.addView(makeButton("Redo",()->editor.redo()));
-        row.addView(makeButton("Строка",()->prompt("Номер строки","1",s->safe(()->editor.line(Integer.parseInt(s))))));
-        row.addView(makeButton("API",this::completion));
-        row.addView(makeButton("Вставить пример",()->confirm("Заменить содержимое файла?",file,()->{
-            editor.setSelection(0,editor.length());editor.insert(Projects.starter());
-        })));
+        actions.addView(makeButton("⋮ Действия",this::editorTools),new LinearLayout.LayoutParams(0,-2,1));
         HorizontalScrollView tabBar=new HorizontalScrollView(this);LinearLayout tabRow=new LinearLayout(this);
         tabBar.addView(tabRow);root.addView(tabBar);
         if(!tabs.contains(file))tabs.add(file);
@@ -465,6 +443,35 @@ public class Main extends Activity {
             key.setMinHeight(dp(36));key.setMinimumHeight(dp(36));keyRow.addView(key);
         }
         editor.requestFocus();
+    }
+    private void editorTools(){
+        List<String> options=Arrays.asList("Сохранить", "Проверить Lua", "Собрать .agame", "Консоль Lua",
+            "Поиск", "Заменить", "Поиск в проекте", "Отменить", "Повторить", "К строке",
+            "Справка API", "Вставить пример", "Сцена", "Сенсорное управление", "Клавиатура", "Все проекты");
+        choose("Действия с проектом",options,n->{
+            switch(n){
+                case 0:flush();break;
+                case 1:checkProject();break;
+                case 2:buildGame(project);break;
+                case 3:console();break;
+                case 4:search();break;
+                case 5:replace();break;
+                case 6:projectSearch();break;
+                case 7:editor.undo();break;
+                case 8:editor.redo();break;
+                case 9:prompt("Номер строки","1",v->safe(()->editor.line(Integer.parseInt(v))));break;
+                case 10:completion();break;
+                case 11:confirm("Заменить содержимое файла?",file,()->{
+                    editor.setSelection(0,editor.length());editor.insert(Projects.starter());
+                });break;
+                case 12:sceneEditor();break;
+                case 13:controls("dev-"+ProjectManifest.read(project).id);break;
+                case 14:editor.requestFocus();android.view.inputmethod.InputMethodManager ime=
+                    (android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+                    if(ime!=null)ime.showSoftInput(editor,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);break;
+                case 15:show("projects");break;
+            }
+        });
     }
     private void fileTree()throws Exception{
         flush();List<String> files=projects.files(project);List<String> options=new ArrayList<>(Arrays.asList("+ Файл","+ Каталог","Импорт ресурса","Снимок версии","История файла","Удалить текущий файл"));
@@ -914,6 +921,8 @@ public class Main extends Activity {
         line("ascii.text(x,y,text), ascii.put(x,y,char), ascii.line(x,y,x2,y2,char), ascii.get(x,y), engine.size().");
         line("camera.set(x,y,z,yaw,pitch), entity.sphere(x,y,z,r), entity.position(id[,x,y,z]), physics.velocity(id,x,y,z), physics.raycast(x,y,z,dx,dy,dz,max).");
         line("storage.save(slot,text), storage.load(slot), resources.read(path), audio.play(path,loop), audio.stop(path).");
+        line("Пакеты: .agame — установка игры, .apatch — обновление, .aproject — проект, .asave — сохранение, .amod — модификация, .apack — ресурсы.");
+        line("Исходный код: .lua. Редактор открывает также .json, .txt, .vert, .frag, .glsl, .md, .csv и .xml. Модели: .obj. Изображения: .png, .jpg, .jpeg, .webp. Звук: .mp3, .ogg, .wav, .m4a. Поддержка зависит от конкретного действия и кодеков устройства.");
         button("Редактор",()->show("editor"));
     }
 }
