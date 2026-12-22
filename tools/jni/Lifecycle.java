@@ -7,6 +7,10 @@ public final class Lifecycle {
     static void expect(long actual, long wanted) {
         if (actual != wanted) throw new AssertionError(actual + " != " + wanted);
     }
+    static void memory(String phase, int cycle) throws Exception {
+        for (String line : java.nio.file.Files.readAllLines(java.nio.file.Paths.get("/proc/self/smaps_rollup")))
+            if (line.startsWith("Pss:")) System.out.println(cycle + " " + phase + " " + line);
+    }
     public static void main(String[] args) throws Exception {
         long first = open();
         if (first <= 0) throw new AssertionError();
@@ -25,13 +29,27 @@ public final class Lifecycle {
             cancel(77);
         } finally { java.nio.file.Files.deleteIfExists(broken); }
         if (args.length == 1) {
+            java.nio.file.Path tiny = java.nio.file.Paths.get(args[0]);
+            java.nio.file.Path truncated = java.nio.file.Files.createTempFile("cut", ".gguf");
+            try {
+                byte[] original = java.nio.file.Files.readAllBytes(tiny);
+                java.nio.file.Files.write(truncated, java.util.Arrays.copyOf(original, original.length/2));
+                expect(begin(first, 90), 0);
+                if (load(first, 90, truncated.toString(), Long.MAX_VALUE, new long[6]) >= 0)
+                    throw new AssertionError("accepted truncated tensors");
+                expect(load(first, 90, args[0], 1, new long[6]), -5);
+                cancel(90);
+            } finally { java.nio.file.Files.deleteIfExists(truncated); }
             for (int i=0; i<3; ++i) {
                 long request = 100+i;
                 long[] info = new long[6];
                 expect(begin(first, request), 0);
                 expect(load(first, request, args[0], Long.MAX_VALUE, info), 0);
                 if (info[0]<=0 || info[3]<=0 || info[3]>2048) throw new AssertionError();
+                if (info[1]!=1 || info[2]!=64 || info[3]!=512) throw new AssertionError();
+                memory("loaded", i);
                 expect(unload(first), 0);
+                memory("unloaded", i);
                 cancel(request);
             }
         }

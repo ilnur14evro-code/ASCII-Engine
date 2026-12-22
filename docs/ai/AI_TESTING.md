@@ -28,3 +28,6 @@ Release android-26 arm64-v8a: libascii.so, libllama.so, libggml.so, libggml-base
 
 ### AI-004 · регрессия API загрузки
 После успешных проверок AI-003 коммиты 0ca0d5e и 2a1c270 добавили загрузчик, IPC и тесты. Clang arm64 и GCC host одинаково отклонили bridge.cpp:110,128. В include/llama.h c755a728 используется load_mode: MMAP при llama_supports_mmap(), иначе NONE. Метрика info[4] отражает выбор режима. Отсутствие APK при SHA256 было следствием ошибки Ninja. Маркер [ai-checkpoint] запускает обычные Gradle assembleDebug, unit, lint и дополнительно host lifecycle. Сверить SHA из Record checkpoint hashes только после успешного Gradle.
+
+### AI-004 · обязательный GGUF в host CI
+tools/jni/tiny.py создаёт временную однослойную Llama F32 с детерминированными тестовыми весами. Не модель для оценки качества. JVM использует настоящий llama.cpp: обрыв тензоров, бюджет 1 байт, три загрузки и выгрузки, проверка метаданных, PSS Linux до/после освобождения и пиковый RSS процесса через time. Не подменяет замер пика PSS Android.
