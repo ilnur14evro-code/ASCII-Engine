@@ -163,3 +163,67 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(probe)(JNIEnv* env, jclass, jlong i
     auto info = env->NewLongArray(6);
     return info ? readModel(env,id,request,path,INT64_MAX,info,true) : failed;
 }
+
+#include <vector>
+#include <string>
+extern "C" JNIEXPORT jint JNICALL JNI_METHOD(generate)(JNIEnv* e,jclass,jlong id,jlong req,
+        jbyteArray input,jint limit,jobject sink) noexcept {
+    try {
+        std::lock_guard lock(lifecycle);
+        if(!id||id!=active||!model||!context||!input||!sink||limit<1||limit>2048)return invalid;
+        auto live=[&]{return req>0&&running.load()==req;};
+        if(!live())return cancelled;
+        int n=e->GetArrayLength(input);
+        if(n<1||n>32768)return invalid;
+        std::string user(n,' ');
+        e->GetByteArrayRegion(input,0,n,reinterpret_cast<jbyte*>(user.data()));
+        if(e->ExceptionCheck()||user.find('\0')!=std::string::npos||user.find("<|")!=std::string::npos)return invalid;
+        auto m=model.get();auto ctx=context.get();
+        auto vocab=llama_model_get_vocab(m);
+        const char* tmpl=llama_model_chat_template(m,nullptr);
+        char arch[64]={};
+        llama_model_meta_val_str(m,"general.architecture",arch,sizeof arch);
+        std::string prompt;
+        if(std::strncmp(arch,"qwen35",6)==0){
+            prompt="<|im_start|>user\n"+user+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+        }else if(tmpl){
+            llama_chat_message msg{"user",user.c_str()};
+            std::vector<char> buf(131072);
+            int k=llama_chat_apply_template(tmpl,&msg,1,true,buf.data(),buf.size());
+            if(k<=0||k>int(buf.size()))return -6;
+            prompt.assign(buf.data(),k);
+        }else prompt=user;
+        std::vector<llama_token> ids(llama_n_ctx(ctx));
+        int size=llama_tokenize(vocab,prompt.data(),prompt.size(),ids.data(),ids.size(),true,true);
+        if(size<=0||size+limit>int(ids.size()))return invalid;
+        auto cb=e->GetMethodID(e->GetObjectClass(sink),"piece","([B)V");
+        if(!cb)return failed;
+        llama_memory_clear(llama_get_memory(ctx),true);
+        for(int pos=0;pos<size;){
+            if(!live())return cancelled;
+            int k=std::min(32,size-pos);
+            if(llama_decode(ctx,llama_batch_get_one(ids.data()+pos,k)))return failed;
+            pos+=k;
+        }
+        std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_init_greedy(),llama_sampler_free);
+        if(!sampler)return failed;
+        std::vector<char> buf(65536);
+        for(int j=0;j<limit;j++){
+            if(!live())return cancelled;
+            auto token=llama_sampler_sample(sampler.get(),ctx,-1);
+            if(llama_vocab_is_eog(vocab,token))return 1;
+            int k=llama_token_to_piece(vocab,token,buf.data(),buf.size(),0,false);
+            if(k<0)return failed;
+            auto bytes=e->NewByteArray(k);
+            if(!bytes)return failed;
+            e->SetByteArrayRegion(bytes,0,k,reinterpret_cast<jbyte*>(buf.data()));
+            if(e->ExceptionCheck())return failed;
+            e->CallVoidMethod(sink,cb,bytes);
+            if(e->ExceptionCheck())return failed;
+            e->DeleteLocalRef(bytes);
+            if(!live())return cancelled;
+            if(j+1<limit&&llama_decode(ctx,llama_batch_get_one(&token,1)))return failed;
+        }
+        return 0;
+    }catch(...){return failed;}
+}

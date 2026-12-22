@@ -49,6 +49,22 @@ public final class Lifecycle {
                 if (info[0]<=0 || info[3]<=0 || info[3]>2048) throw new AssertionError();
                 if (info[1]!=1 || info[2]!=64 || info[3]!=512) throw new AssertionError();
                 memory("loaded", i);
+                StringBuilder decoded=new StringBuilder();
+                NativeBridge.Stream utf=new NativeBridge.Stream(){
+                    @Override void emit(String text){decoded.append(text);}
+                };
+                for(byte v:"Привет".getBytes(java.nio.charset.StandardCharsets.UTF_8))utf.piece(new byte[]{v});
+                utf.piece(null);
+                if(!"Привет".contentEquals(decoded))throw new AssertionError();
+                for(int rep=0;rep<2;rep++){
+                    NativeBridge.Stream out=new NativeBridge.Stream();
+                    int rc=NativeBridge.generate(first,request,new byte[]{97},8,out);
+                    out.piece(null);
+                    if(rc<0||rc==0&&(out.tokens!=8||out.rate()<=0))throw new AssertionError("generation "+rc);
+                    System.out.println("generation rc="+rc+" tokens="+out.tokens+" t/s="+out.rate());
+                }
+                cancel(request);
+                expect(NativeBridge.generate(first,request,new byte[]{97},8,new NativeBridge.Stream()),-4);
                 expect(unload(first), 0);
                 memory("unloaded", i);
                 cancel(request);

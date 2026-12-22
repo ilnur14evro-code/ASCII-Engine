@@ -66,3 +66,6 @@ CHECK_PENDING
 
 ### AI-007 · TESTED (host) · [51114485928](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51114485928)
 5d8cd38: Transfer checks OK, JNI lifecycle OK. Проверены отдельные функции, не весь сценарий скачивания. Проверка Android открыта. AI-008 не начат.
+
+### AI-008 · IMPLEMENTED · CHECK_PENDING
+JNI decode, поток UTF-8, остановка, метрики, Messenger. Контрольная сборка [ai-checkpoint] запрошена; SHA и результат внести после завершения. AI-009 не начат.

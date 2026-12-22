@@ -11,4 +11,24 @@ final class NativeBridge {
     static native int check(long session, long request, int passes);
     static native void cancel(long request);
     static native int close(long session);
+
+    static native int generate(long session,long request,byte[] prompt,int limit,Stream sink);
+    static class Stream {
+        private final java.nio.ByteBuffer bytes=java.nio.ByteBuffer.allocate(65544);
+        private final java.nio.charset.CharsetDecoder decoder=java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE);
+        final long start=System.nanoTime();
+        int tokens;
+        void emit(String text){}
+        double rate(){return tokens*1e9/Math.max(1L,System.nanoTime()-start);}
+        public final void piece(byte[] chunk){
+            if(chunk!=null){tokens++;bytes.put(chunk);}
+            bytes.flip();
+            java.nio.CharBuffer out=java.nio.CharBuffer.allocate(bytes.remaining()+2);
+            decoder.decode(bytes,out,chunk==null);
+            bytes.compact();out.flip();
+            if(out.hasRemaining())emit(out.toString());
+        }
+    }
 }

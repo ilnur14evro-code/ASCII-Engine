@@ -16,3 +16,6 @@ ProjectCompiler.check(root) → Result.errors, compiled, cached, ok(); build(roo
 
 ### AI-004
 После OPEN: LOAD=5 с modelId (нижний hex SHA256, только уже доверенный файл files/ai/models/<id>), UNLOAD=6 без пути. Один контекст, до 2048 токенов, 2 CPU-потока. Прогноз: длина + 12,5% + 512 МиБ + 4 × слои × ширина × токены; резерв max(порог Android,384 МиБ). Это эвристика, не гарантия. LOW_MEMORY, UNSUPPORTED_MODEL либо CHECK_FAILED. AsciiMemory пишет PSS до и после, не пик. Импорт и установление доверия не входят в этап.
+
+### AI-008
+GENERATE=8: requestId, prompt (одна реплика UTF-8 до 32768 байт), arg1=лимит токенов 1..2048 в пределах контекста. CHUNK=9 text, METRICS=10 tokens, tokensPerSecond (включая prefill), reason EOS/LIMIT/CANCELLED/ERROR; затем статус 8. CANCEL с тем же id. Greedy, новый KV на каждый запрос, Qwen35 без thinking, остальные встроенный шаблон llama.cpp или сырой текст при отсутствии шаблона. Последовательность <| во входе запрещена.

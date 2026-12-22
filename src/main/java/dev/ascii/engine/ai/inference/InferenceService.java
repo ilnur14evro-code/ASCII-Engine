@@ -8,7 +8,7 @@ import java.util.concurrent.ExecutorService;
 
 /** Bound, private process. Only the worker touches the backend lifecycle. */
 public final class InferenceService extends Service {
-    public static final int OPEN=1, CHECK=2, CANCEL=3, CLOSE=4, LOAD=5, UNLOAD=6, DELETE=7;
+    public static final int OPEN=1, CHECK=2, CANCEL=3, CLOSE=4, LOAD=5, UNLOAD=6, DELETE=7, GENERATE=8, CHUNK=9, METRICS=10;
     private String loaded;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
@@ -45,7 +45,7 @@ public final class InferenceService extends Service {
         if (to == null) return true;
         int op = msg.what, passes = msg.arg1;
         long id = msg.getData().getLong("requestId");
-        if (dead || id <= 0 || op < OPEN || op > DELETE) {
+        if (dead || id <= 0 || op < OPEN || op > GENERATE) {
             reply(to, op, id, -1); return true;
         }
         if (owner == null && op == OPEN && !closing) {
@@ -65,12 +65,13 @@ public final class InferenceService extends Service {
             reply(to, op, id, -2); return true;
         }
         String key = msg.getData().getString("modelId");
+        String prompt=msg.getData().getString("prompt");
         pending = last = id;
-        WORK.execute(() -> execute(to, op, id, passes, key));
+        WORK.execute(() -> execute(to, op, id, passes, key, prompt));
         return true;
     }
 
-    private void execute(Messenger to, int op, long id, int passes, String key) {
+    private void execute(Messenger to, int op, long id, int passes, String key, String prompt) {
         long[] info = new long[6];
         long before = op == LOAD || op == UNLOAD ? Debug.getPss() : 0;
         int result = -3;
@@ -86,6 +87,7 @@ public final class InferenceService extends Service {
                     armed = id;
                     try {
                         if (stopped == id) result = -4;
+                        else if(op==GENERATE) result=stream(to,id,prompt,passes);
                         else if (op == DELETE) {
                             if(key==null || !key.matches("[0-9a-f]{64}")) result=-1;
                             else if(key.equals(loaded)) result=-2;
@@ -122,6 +124,27 @@ public final class InferenceService extends Service {
             if (op == OPEN && status != 0) release();
             reply(to, op, id, status);
         });
+    }
+
+    private int stream(Messenger to,long id,String prompt,int limit){
+        if(prompt==null||prompt.length()>32768)return -1;
+        NativeBridge.Stream sink=new NativeBridge.Stream(){
+            @Override void emit(String text){
+                Message chunk=Message.obtain(null,CHUNK);
+                chunk.getData().putLong("requestId",id);
+                chunk.getData().putString("text",text);
+                try{to.send(chunk);}catch(RemoteException ex){NativeBridge.cancel(id);}
+            }
+        };
+        int rc=NativeBridge.generate(session,id,prompt.getBytes(java.nio.charset.StandardCharsets.UTF_8),limit,sink);
+        sink.piece(null);
+        Message stats=Message.obtain(null,METRICS);
+        stats.getData().putLong("requestId",id);
+        stats.getData().putInt("tokens",sink.tokens);
+        stats.getData().putDouble("tokensPerSecond",sink.rate());
+        stats.getData().putString("reason",rc==1?"EOS":rc==0?"LIMIT":rc==-4?"CANCELLED":"ERROR");
+        try{to.send(stats);}catch(RemoteException ignored){}
+        return rc==1?0:rc;
     }
 
     private int load(String key, long id, long[] info) {
