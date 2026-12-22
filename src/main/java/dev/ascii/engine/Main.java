@@ -293,7 +293,7 @@ public class Main extends Activity {
                 Toast.makeText(this,n==6?"Замеры включены. Откройте меню для результата.":"Замеры выключены",Toast.LENGTH_SHORT).show();}
             if(n==5){
                 new AlertDialog.Builder(this).setTitle("Изображение")
-                    .setItems(new String[]{"ASCII","Сцена без ASCII","Яркость ячеек","Индексы глифов","Дальность / туман"},(dialog,mode)->{
+                    .setItems(new String[]{"ASCII","Сцена без ASCII","Яркость ячеек","Индексы глифов","Дальность / туман","Сетка ячеек","Атлас символов","Цвета без глифов"},(dialog,mode)->{
                         if(game!=null){game.renderMode(mode);game.pause(false);}
                     }).setOnCancelListener(dialog->{if(game!=null)game.pause(false);}).show();
             }

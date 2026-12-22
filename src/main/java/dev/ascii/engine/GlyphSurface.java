@@ -29,7 +29,7 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         "float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}" +
         "void main(){ vec2 p=min(uv*grid,grid-vec2(.0001)); vec2 cell=floor(p); vec2 at=(cell+.5)/grid;" +
         "if(encode<.5&&viewMode>.5&&viewMode<1.5){gl_FragColor=vec4(texture2D(world,vec2(uv.x,1.-uv.y)).rgb,1.);return;}" +
-        "if(encode<.5&&viewMode>3.5){float z=texture2D(world,vec2(uv.x,1.-uv.y)).a;gl_FragColor=vec4(vec3(z),1.);return;}" +
+        "if(encode<.5&&viewMode>3.5&&viewMode<4.5){float z=texture2D(world,vec2(uv.x,1.-uv.y)).a;gl_FragColor=vec4(vec3(z),1.);return;}" +
         "float glyph=floor(texture2D(cells,at).r*255.+.5); vec3 color=texture2D(ink,at).rgb;float l=0.;bool isWorldCell=glyph>254.;" +
         "if(glyph>254.){vec2 q=vec2(at.x,1.-at.y);vec2 stepv=vec2(.3)/grid;" +
         "vec2 off=vec2(.25)/grid;vec3 base=(texture2D(world,q+off).rgb+texture2D(world,q-off).rgb+texture2D(world,q+vec2(off.x,-off.y)).rgb+texture2D(world,q+vec2(-off.x,off.y)).rgb)*.25;l=lum(base);" +
@@ -48,6 +48,9 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         "if(encode>.5){gl_FragColor=vec4(glyph/255.,0.,0.,1.);return;}" +
         "if(viewMode>1.5&&viewMode<2.5){gl_FragColor=vec4(vec3(l),1.);return;}" +
         "if(viewMode>2.5&&viewMode<3.5){gl_FragColor=vec4(vec3(glyph/94.),1.);return;}" +
+         "if(viewMode>4.5&&viewMode<5.5){vec2 f=fract(p);gl_FragColor=vec4(fract(cell.x/16.),fract(cell.y/16.),mod(cell.x+cell.y,2.)*.65+.2,1.);return;}" +
+        "if(viewMode>5.5&&viewMode<6.5){vec2 f=fract(p);float g=mod(cell.x+cell.y*16.,95.);vec2 t=vec2(mod(g,16.),floor(g/16.));float a=texture2D(atlas,(t+f)/vec2(16.,6.)).a;gl_FragColor=vec4(vec3(a),1.);return;}" +
+        "if(viewMode>6.5){gl_FragColor=vec4(quant(color),1.);return;}" +
         "vec2 tile=vec2(mod(glyph,16.),floor(glyph/16.));vec2 local=clamp(fract(p),vec2(.001),vec2(.999));" +
         "float alpha=texture2D(atlas,(tile+local)/vec2(16.,6.)).a;gl_FragColor=vec4(quant(color)*alpha,1.);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -64,8 +67,8 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
     private volatile int viewMode,paletteMode=3;
     private volatile float stability=.7f;
     public void stability(float value){stability=Math.max(0,Math.min(1,value));requestRender();}
-    public void paletteMode(int mode){paletteMode=Math.max(0,Math.min(4,mode));requestRender();}
-    public void viewMode(int mode){viewMode=Math.max(0,Math.min(4,mode));requestRender();}
+    public void paletteMode(int mode){paletteMode=Math.max(0,Math.min(7,mode));requestRender();}
+    public void viewMode(int mode){viewMode=Math.max(0,Math.min(7,mode));requestRender();}
     private final int[] historyTex=new int[2],historyFb=new int[2];
     private int historyW,historyH,historyIndex;private Frame historyFrame;private final int[] textures=new int[5];
     private int width=1,height=1;
@@ -207,7 +210,7 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);glDisableVertexAttribArray(pos);
     }
     public void onDrawFrame(javax.microedition.khronos.opengles.GL10 unused){
-        timer.poll();Frame frame=latest;glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);if(frame==null)return;
+        glDisable(GL_SCISSOR_TEST);glDisable(GL_BLEND);glDisable(GL_DEPTH_TEST);timer.poll();Frame frame=latest;glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);if(frame==null)return;
         prepare(frame);glUniform1f(viewModeLoc,viewMode);glUniform1f(paletteLoc,paletteMode);glUniform1f(encodeLoc,0);timer.begin(3);quad();timer.end();
         if(captureRequested.getAndSet(false))capture(frame);
     }

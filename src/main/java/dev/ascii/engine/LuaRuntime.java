@@ -128,7 +128,7 @@ public final class LuaRuntime {
     public void start(String entry)throws IOException{begin(300000,500);compile(EngineFiles.resolve(root,entry)).call();checkHeap();}
     public Varargs call(String name,Varargs args) {
         LuaValue f=globals.get(name);if(f.isnil())return LuaValue.NONE;
-        begin(100000,40);Varargs result=f.invoke(args);if(++checks%30==0)checkHeap();return result;
+        begin(100000,40);Varargs result=f.invoke(args);if(++checks%5==0)checkHeap();return result;
     }
     // Bound the reachable global table graph. Closure upvalues and VM allocations
     // are not included in this estimate, so this is not a process memory limit.
@@ -160,6 +160,6 @@ public final class LuaRuntime {
         begin(100000,250);LuaValue chunk;
         try{chunk=globals.load("return "+source,"console");}
         catch(LuaError e){chunk=globals.load(source,"console");}
-        return chunk.call().tojstring();
+        LuaValue result=chunk.call();checkHeap();return result.tojstring();
     }
 }
