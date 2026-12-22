@@ -94,3 +94,6 @@ Lifecycle перед EOS проверяет отклонение limit=context �
 
 ### AI-010 · TESTED (host) · [51126998717](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51126998717)
 Подтверждены Generation profiles OK и JNI lifecycle OK. Проверки профилей на JVM не проверяют SharedPreferences после перезапуска Android. Проверить на устройстве сохранение, недоступность GPU и переключение reasoning на Qwen35.
+
+### AI-011
+RegistryTest: оба входа, один разрешённый вызов, повтор, лишний ключ, запрет, shell, неизвестный инструмент, исключение, SHA-256 abc.

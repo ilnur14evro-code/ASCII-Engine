@@ -102,3 +102,6 @@ d307bbe: EOS OK, JNI lifecycle OK. Отмена в ходе выдачи про�
 
 ### AI-010 · TESTED (host) · [51126998717](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51126998717)
 Контрольный запуск 51126270958 завершён: lifecycle, apk, publish SUCCESS. Повторный host-прогон 7331431 успешен. AI-011 не начат.
+
+### AI-011 · IMPLEMENTED · CHECK_PENDING
+ToolRegistry: два входа, схемы, права, журнал, защита от повтора, SHA-256. Ограничение генерации на уровне sampler пока не подключено. AI-012 не начат.
