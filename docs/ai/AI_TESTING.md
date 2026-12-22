@@ -110,3 +110,5 @@ AI-012: RegistryTest проверяет семь операций на двух 
 
 ### AI-012 · TESTED (host) · [51137607639](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51137607639)
 RegistryTest: два Lua-файла, страницы 1 и 2, строки 100–101, UTF-8, поиск функции, отказ get_file_info для ../b/key, абсолютного пути и ссылки. Не проверены Android, смена проекта через UI и вызовы реальной модели.
+
+AI-013: HistoryTest моделирует прерывание в prepared/active/staged/detached/installed/committed, двойное recover, восстановление файла и дерева, недостаточную квоту и вытеснение. Не проверяет внезапное отключение питания.

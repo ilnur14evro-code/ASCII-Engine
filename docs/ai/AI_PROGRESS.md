@@ -120,3 +120,6 @@ ToolRegistry: два входа, схемы, права, журнал, защи�
 
 ### AI-012 · TESTED (host) · [51137607639](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51137607639)
 d9fa1a0: ToolRegistry OK, JNI lifecycle OK. Все семь операций чтения проверены на хосте. AI-013 не начат.
+
+### AI-013 · IMPLEMENTED · CHECK_PENDING
+ProjectHistory: полные точки, контроль SHA-256, восстановление файла и дерева, вытеснение по квоте. Тесты запрошены. AI-014 не начат.

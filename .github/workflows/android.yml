@@ -28,6 +28,8 @@ jobs:
           java -Xmx48m -cp host/classes dev.ascii.engine.ai.inference.ImportTest
           javac -cp host/classes -d host/classes tools/jni/MetadataTest.java
           javac -d host/classes src/main/java/dev/ascii/engine/ai/tools/ToolRegistry.java tools/jni/RegistryTest.java
+          javac -d host/classes src/main/java/dev/ascii/engine/ai/tools/ProjectHistory.java tools/jni/HistoryTest.java
+          java -cp host/classes dev.ascii.engine.ai.tools.HistoryTest
           java -cp host/classes dev.ascii.engine.ai.tools.RegistryTest
           javac -cp host/classes -d host/classes tools/jni/GenerationTest.java
           java -cp host/classes dev.ascii.engine.ai.inference.GenerationTest
