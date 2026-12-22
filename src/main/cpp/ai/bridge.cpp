@@ -212,7 +212,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(generate)(JNIEnv* e,jclass,jlong id
             if(!stage)return false;
             llama_sampler_chain_add(sampler.get(),stage);return true;
         };
-        if(options[4]!=100&&!add(llama_sampler_init_penalties(64,options[4]/100.f,0.f,0.f)))return failed;
+        if(options[4]!=100&&!add(llama_sampler_init_penalties(llama_vocab_n_tokens(vocab),64,options[4]/100.f,0.f,0.f)))return failed;
         if(options[0]==0){
             if(!add(llama_sampler_init_greedy()))return failed;
         }else{

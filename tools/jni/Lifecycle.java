@@ -77,6 +77,11 @@ public final class Lifecycle {
         }
         if(args.length==2){
             expect(begin(first, 199),0);
+            int[] profile={0,40,90,5,110,1024,256,1,32,0};
+            profile[6]=1024;
+            expect(NativeBridge.configure(first,199,profile),-1);
+            profile[6]=256;
+            expect(NativeBridge.configure(first,199,profile),0);
             expect(load(first,199,args[1],Long.MAX_VALUE,new long[6]),0);
             NativeBridge.Stream eos=new NativeBridge.Stream();
             expect(NativeBridge.generate(first,199,new byte[]{97},8,eos),1);
