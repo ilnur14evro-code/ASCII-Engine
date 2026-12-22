@@ -10,18 +10,21 @@ public final class EngineMath {
         if(a>b) throw new IllegalArgumentException("Invalid range");
         return Math.max(a,Math.min(b,x));
     }
-    public static double lerp(double a,double b,double t) { return a+(b-a)*t; }
+    public static double lerp(double a,double b,double t) { return (a<0 && b>0 || a>0 && b<0) ? (1-t)*a+t*b : a+(b-a)*t; }
     public static double inverseLerp(double a,double b,double x) { return a==b?0:(x-a)/(b-a); }
     public static double wrapAngle(double a) { return Math.atan2(Math.sin(a),Math.cos(a)); }
     public static double smooth(double t) { t=clamp(t,0,1); return t*t*(3-2*t); }
     public static double smoother(double t) { t=clamp(t,0,1); return t*t*t*(t*(t*6-15)+10); }
 
     public static double[] normalize(double[] v) {
+        double scale=0;
+        for(double x:v) scale=Math.max(scale,Math.abs(x));
+        if(!Double.isFinite(scale)||scale==0) return new double[v.length];
         double length=0;
-        for(double x:v) length=Math.hypot(length,x);
+        for(double x:v) length=Math.hypot(length,x/scale);
         double[] out=v.clone();
         if(!Double.isFinite(length)||length==0) return new double[v.length];
-        for(int i=0;i<v.length;i++) out[i]/=length;
+        for(int i=0;i<v.length;i++) out[i]=(out[i]/scale)/length;
         return out;
     }
     public static double[] multiply(double[] a,double[] b) {

@@ -329,8 +329,9 @@ public class Main extends Activity {
         }
     }
     private void projectPage()throws Exception{
-        button("Новый проект",this::newProject);
-        button("Импорт проекта",()->openDocument(OPEN_PACKAGE,"*/*"));
+        button("Создать проект",this::newProject);
+        line("Для своей игры откройте «Код». Для проверки нажмите «Запуск». Кнопка «Собрать .agame» создаёт пакет игры, а не APK.");
+        button("Импорт проекта (.aproject)",()->openDocument(OPEN_PACKAGE,"*/*"));
         List<Path> list=projects.list();list.sort((a,b)->{
             try{return ProjectManifest.read(a).title.compareToIgnoreCase(ProjectManifest.read(b).title);}catch(IOException e){return 0;}
         });
@@ -343,7 +344,7 @@ public class Main extends Activity {
             card.addView(label(m.title+" · "+m.version,18));
             LinearLayout actions=new LinearLayout(this);
             card.addView(actions);
-            actions.addView(makeButton("Редактировать",()->openProject(p)),new LinearLayout.LayoutParams(0,-2,2));
+            actions.addView(makeButton("Код",()->openProject(p)),new LinearLayout.LayoutParams(0,-2,2));
             actions.addView(makeButton("Запуск",()->launch(p,null)),new LinearLayout.LayoutParams(0,-2,1));
             actions.addView(makeButton("Действия",()->projectActions(p,m)),new LinearLayout.LayoutParams(0,-2,1));
             LinearLayout manage=new LinearLayout(this);card.addView(manage);

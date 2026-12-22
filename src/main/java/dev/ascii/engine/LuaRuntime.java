@@ -13,6 +13,7 @@ public final class LuaRuntime {
     private final Set<String> loading=new HashSet<>();
     private final ArrayDeque<LuaClosure> calls=new ArrayDeque<>();
     private final ArrayDeque<String> trace=new ArrayDeque<>();
+    private final ArrayDeque<LuaValue[]> frames=new ArrayDeque<>();
     private boolean tracing;private String lastLine="";private long estimatedAllocation;
     public void trace(boolean enabled){tracing=enabled;trace.clear();lastLine="";}
     public String traceText(){return android.text.TextUtils.join("\n",trace);}
@@ -25,10 +26,10 @@ public final class LuaRuntime {
         globals.load(new DebugLib(){
             @Override public void onCall(LuaClosure c,Varargs args,LuaValue[] stack){
                 if(calls.size()>=128)throw new LuaError("Лимит глубины вызовов");
-                calls.push(c);super.onCall(c,args,stack);
+                calls.push(c);frames.push(stack);super.onCall(c,args,stack);
             }
             @Override public void onReturn(){
-                super.onReturn();if(!calls.isEmpty())calls.pop();
+                super.onReturn();if(!calls.isEmpty()){calls.pop();frames.pop();}
             }
             @Override public void onInstruction(int pc,Varargs v,int top){
                 LuaClosure closure=calls.peek();
@@ -41,7 +42,16 @@ public final class LuaRuntime {
                         long hash=c<8?c:((long)((c&7)+8)<<((c>>3)-1));
                         if(array+hash>65536)throw new LuaError("Лимит размера таблицы");
                         estimatedAllocation+=64+(array+hash)*32;
-                    }else if(op==Lua.OP_CLOSURE||op==Lua.OP_CONCAT)estimatedAllocation+=128;
+                    }else if(op==Lua.OP_CLOSURE)estimatedAllocation+=128;
+                    else if(op==Lua.OP_CONCAT){
+                        // s=s..s удваивает строку: проверяем размер результата до выделения памяти.
+                        int ins=closure.p.code[pc],from=(ins>>>23)&511,to=(ins>>>14)&511;
+                        LuaValue[] stack=frames.peek();long size=0;
+                        for(int i=from;i<=to&&i<stack.length;i++)
+                            if(stack[i]!=null&&stack[i].type()==LuaValue.TSTRING)size+=stack[i].length();
+                        if(size>1048576)throw new LuaError("Лимит строки");
+                        estimatedAllocation+=128+(size>65536?size:0);
+                    }
                     if(estimatedAllocation>16L*1024*1024)throw new LuaError("Лимит выделений Lua за вызов");
                     if(tracing&&closure.p.lineinfo!=null&&pc<closure.p.lineinfo.length){
                         int line=closure.p.lineinfo[pc];
@@ -78,12 +88,22 @@ public final class LuaRuntime {
         }});
         strings.set("gsub",new VarArgFunction(){public Varargs invoke(Varargs a){
             String src=a.checkjstring(1),pattern=a.checkjstring(2);
-            if(src.length()>65536||pattern.length()>256)throw new LuaError("Лимит поиска");
+            if(src.length()>65536)throw new LuaError("Лимит поиска");
+            checkPattern(src.length(),pattern);
             LuaValue replacement=a.arg(3);
             if(!replacement.isstring()||((long)src.length()+1)*Math.max(1,replacement.tojstring().length())>1048576)
                 throw new LuaError("Лимит замены");
             return gsub.invoke(a);
         }});
+        // Поиск по шаблону выполняется внутри Java и не считается лимитом инструкций.
+        for(String fn:new String[]{"find","match","gmatch"}){
+            final LuaValue original=strings.get(fn);final boolean isFind=fn.equals("find");
+            strings.set(fn,new VarArgFunction(){public Varargs invoke(Varargs a){
+                String src=a.checkjstring(1),pattern=a.checkjstring(2);
+                if(!(isFind&&a.arg(4).toboolean()))checkPattern(src.length(),pattern);
+                return original.invoke(a);
+            }});
+        }
         LuaValue tables=globals.get("table"),concat=tables.get("concat");
         tables.set("concat",new VarArgFunction(){public Varargs invoke(Varargs a){
             LuaValue t=a.checktable(1);int first=a.optint(3,1),last=a.optint(4,t.length());
@@ -106,6 +126,22 @@ public final class LuaRuntime {
                 modules.put(n,v);return v;
             }catch(IOException e){throw new LuaError(e.toString());}finally{loading.remove(n);}
         }});
+    }
+    /** Грубая защита от катастрофического перебора: чем больше повторителей, тем короче строка. */
+    private static void checkPattern(int length,String pattern){
+        if(length>65536||pattern.length()>256)throw new LuaError("Лимит поиска");
+        int repeats=0;
+        for(int i=0;i<pattern.length();i++){
+            char c=pattern.charAt(i);
+            if(c=='%'){i++;continue;}
+            if(c=='['){
+                i++;if(i<pattern.length()&&pattern.charAt(i)=='^')i++;
+                do{if(i<pattern.length()&&pattern.charAt(i)=='%')i++;i++;}while(i<pattern.length()&&pattern.charAt(i)!=']');
+                continue;
+            }
+            if(c=='*'||c=='+'||c=='-')repeats++;
+        }
+        if((repeats>=3&&length>4096)||(repeats>=5&&length>256))throw new LuaError("Слишком сложный шаблон");
     }
     public LuaRuntime(Path root,Path cache)throws IOException {
         this(root);this.cache=cache;
