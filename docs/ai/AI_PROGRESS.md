@@ -63,3 +63,6 @@ CHECK_PENDING
 
 ### AI-007 · IMPLEMENTED · CHECK_PENDING
 Модели ИИ → Скачать GGUF. Прямой HTTPS или публичный Hub, один файл, приватный :download dataSync, пауза и ручное продолжение после обрыва. Без сильного ETag и эталона или при HTTP 200 вместо 206 загрузка начинается заново. Права INTERNET и foreground service, локальный запуск сети не требует. AI-008 не начат.
+
+### AI-007 · TESTED (host) · [51114485928](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51114485928)
+5d8cd38: Transfer checks OK, JNI lifecycle OK. Проверены отдельные функции, не весь сценарий скачивания. Проверка Android открыта. AI-008 не начат.
