@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.18)
-project(ascii LANGUAGES CXX)
+project(ascii LANGUAGES C CXX)
 add_library(ascii SHARED world.cpp)
 target_compile_features(ascii PRIVATE cxx_std_20)
 target_compile_options(ascii PRIVATE -O3 -Wall)
 target_sources(ascii PRIVATE gpu_timer.cpp)
 target_link_libraries(ascii PRIVATE EGL GLESv2)
+
+if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+    add_subdirectory(ai)
+endif()
