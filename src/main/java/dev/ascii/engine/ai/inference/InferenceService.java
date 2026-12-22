@@ -28,7 +28,7 @@ public final class InferenceService extends Service {
         Message out = Message.obtain(null, op);
         Bundle data = new Bundle();
         data.putLong("requestId", id);
-        data.putString("status", status == 0 ? "OK" : status == -1 ? "INVALID_REQUEST"
+        data.putString("status", status == 0 ? "OK" : status==-21?"Файл модели недоступен":status==-22?"Ошибка параметров модели":status==-23?"Запрос не помещается в контекст":status == -1 ? "INVALID_REQUEST"
                 : status == -2 ? "CONFLICT" : status == -5 ? "LOW_MEMORY" : status == -6 ? "UNSUPPORTED_MODEL" : status == -4 ? "CANCELLED" : "CHECK_FAILED");
         out.setData(data);
         try { to.send(out); } catch (RemoteException ignored) { /* death releases owner */ }
@@ -98,7 +98,12 @@ public final class InferenceService extends Service {
                             else result=new java.io.File(getFilesDir(),"ai/models/"+key).delete()?0:-3;
                         }
                         else if (op == LOAD) {
-                            result=NativeBridge.configure(session,id,settings);
+                            if(loaded!=null){
+                                result=NativeBridge.unload(session);
+                                if(result==0)loaded=null;
+                            }
+                            if(result==0)result=NativeBridge.configure(session,id,settings);
+                            if(result==-1)result=-22;
                             if(result==0)result = load(key, id, info);
                             if(result==0) loaded=key;
                         }
@@ -156,7 +161,9 @@ public final class InferenceService extends Service {
         if (key == null || !key.matches("[0-9a-f]{64}")) return -1;
         java.io.File file = new java.io.File(getFilesDir(), "ai/models/" + key);
         try {
-            if (!file.isFile() || !file.equals(file.getCanonicalFile())) return -1;
+            java.io.File root=new java.io.File(getFilesDir(),"ai/models").getCanonicalFile();
+            file=new java.io.File(root,key);
+            if (!file.isFile() || !file.equals(file.getCanonicalFile())) return -21;
             android.app.ActivityManager.MemoryInfo mem = new android.app.ActivityManager.MemoryInfo();
             getSystemService(android.app.ActivityManager.class).getMemoryInfo(mem);
             if (mem.lowMemory) return -5;

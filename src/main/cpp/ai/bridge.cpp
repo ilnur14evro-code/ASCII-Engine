@@ -196,7 +196,8 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(generate)(JNIEnv* e,jclass,jlong id
         }else prompt=user;
         std::vector<llama_token> ids(llama_n_ctx(ctx));
         int size=llama_tokenize(vocab,prompt.data(),prompt.size(),ids.data(),ids.size(),true,true);
-        if(size<=0||size+limit>int(ids.size()))return invalid;
+        if(size<=0||size>=int(ids.size()))return -23;
+        limit=std::min(int(limit),int(ids.size())-size);
         auto cb=e->GetMethodID(e->GetObjectClass(sink),"piece","([B)V");
         if(!cb)return failed;
         llama_memory_clear(llama_get_memory(ctx),true);

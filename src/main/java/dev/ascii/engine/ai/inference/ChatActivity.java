@@ -107,8 +107,8 @@ public final class ChatActivity extends Activity {
             }
             String status=d.getString("status","");
             if(!"OK".equals(status)||stopping){
-                if(m.what==LOAD||!stopping)model="";
-                finishTurn(stopping?"Остановлено":"Ошибка: "+status+" · проверьте модель и длину запроса");
+                if(m.what==LOAD)model="";
+                finishTurn(stopping?"Остановлено":(m.what==LOAD?"Загрузка: ":"Генерация: ")+status);
             }else if(m.what==OPEN){ready=true;note="Готово";draw();}
             else if(m.what==LOAD){note="Генерация…";send(GENERATE);draw();}
             else if(m.what==GENERATE)finishTurn(note);
