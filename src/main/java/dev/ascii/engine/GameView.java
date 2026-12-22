@@ -49,7 +49,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         android.content.SharedPreferences global=c.getSharedPreferences("Main",0), profile=c.getSharedPreferences("game-"+settingsId,0);
         w=Math.max(32,Math.min(240,profile.getInt("gridWidth",global.getInt("gridWidth",100))));
         fpsLimit=profile.getInt("fps",global.getInt("fps",60))==30?30:60;
-        surface=new GlyphSurface(c);addView(surface,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        surface=new GlyphSurface(c);surface.paletteMode(global.getInt("palette",3));addView(surface,new android.widget.FrameLayout.LayoutParams(-1,-1));
         surface.setFocusable(false);setFocusable(true);
         controls=new TouchControls(c,settingsId);addView(controls,new android.widget.FrameLayout.LayoutParams(-1,-1));
         lua=new LuaRuntime(root,EngineFiles.resolve(c.getFilesDir().toPath(),"ASCIIEngine/cache/lua-v1/"+id));sensors=(SensorManager)c.getSystemService(Context.SENSOR_SERVICE);
@@ -246,6 +246,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             surface.exportTextAsync("",text->{try{EngineFiles.text(target,text);}catch(IOException e){failure.failed(e);}});
             return LuaValue.TRUE;
         });
+        lua.bind("graphics","paletteMode",a->{int mode=i(a,1);if(mode<0||mode>4)throw new LuaError("Режим палитры 0–4");surface.paletteMode(mode);return none();});
         lua.bind("graphics","colorMode",a->{color=a.checkboolean(1);return none();});
         lua.bind("camera","set",a->{camX=d(a,1);camY=d(a,2);camZ=d(a,3);yaw=a.optdouble(4,0);pitch=a.optdouble(5,0);return none();});
         lua.bind("camera","screenPointToRay",a->{

@@ -828,6 +828,9 @@ public class Main extends Activity {
             int n=Integer.parseInt(s);if(n<10||n>32)throw new IOException("Диапазон 10–32");
             p.edit().putInt("font",n).apply();show("settings");
         })));
+        String[] palettes={"Монохром","16 цветов","256 цветов","Truecolor","Оттенки серого"};
+        button("Палитра · "+palettes[Math.max(0,Math.min(4,p.getInt("palette",3)))],()->
+            choose("Палитра",Arrays.asList(palettes),n->{p.edit().putInt("palette",n).apply();show("settings");}));
         button("Частота кадров · "+p.getInt("fps",60),()->{p.edit().putInt("fps",p.getInt("fps",60)==60?30:60).apply();show("settings");});
         button("Сетка · "+p.getInt("gridWidth",100),()->prompt("Ширина сетки",""+p.getInt("gridWidth",100),s->safe(()->{
             int n=Integer.parseInt(s);if(n<32||n>240)throw new IOException("Диапазон 32–240");
