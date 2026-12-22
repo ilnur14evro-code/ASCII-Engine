@@ -57,3 +57,6 @@ CHECK_PENDING
 
 ### AI-006 · IMPLEMENTED · CHECK_PENDING
 Настройки → Модели ИИ. Список GGUF, память, смена через UNLOAD → LOAD, DELETE=7 сериализован в сервисе с запретом активной модели. Выбор по умолчанию, псевдоним и подтверждение загрузки сохраняются. Сессия ограничена экраном. AI-007 не начат.
+
+### AI-006 · TESTED (host) · [51111986294](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51111986294)
+Версия e70a28dbbc8be0591f2b6651b0c45008d8c12366: компиляция менеджера и сервиса, MetadataTest и JNI lifecycle прошли. Проверка Android остаётся открытой. AI-007 не начат.

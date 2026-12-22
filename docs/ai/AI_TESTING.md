@@ -49,3 +49,6 @@ ImportTest: 4 GiB+123 transfer OK, два прохода при -Xmx48m, изв�
 
 ### AI-006
 Host: компиляция экрана и сервиса, MetadataTest на tiny.gguf. На Android выбрать A по умолчанию, изменить имя и подтверждение B, загрузить A, проверить отказ DELETE A через Messenger и недоступность кнопки, переключить на B, перезапустить, проверить выбор и настройки. Проверить очистку настроек удалённой модели. Не считать host проверкой UI.
+
+### AI-006 · TESTED (host) · [51111986294](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51111986294)
+MetadataTest сверил имя и архитектуру малой Llama. JNI lifecycle OK не проверяет Messenger DELETE, смену A → B, восстановление настроек после перезапуска или UI. Эти сценарии требуют Android; результат не VERIFIED_ON_DEVICE.
