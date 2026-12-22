@@ -111,3 +111,6 @@ ToolRegistry: два входа, схемы, права, журнал, защи�
 
 ### AI-011 · CHECK_PENDING
 51134789254: ToolRegistry OK. Lifecycle:94 вернул -1 после преждевременного unload на строке 89. Выгрузка перенесена после проверки GBNF, ожидания теста сохранены. Повторный host-прогон запрошен. AI-012 не начат.
+
+### AI-011 · TESTED (host) · [51135950342](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51135950342)
+45b509e: ToolRegistry OK, Tool grammar OK, JNI lifecycle OK. Готовность подтверждена на хосте. AI-012 не начат.
