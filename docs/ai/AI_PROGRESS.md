@@ -20,3 +20,6 @@ Run 51093969849 остановился до CMake: setup-android запроси�
 
 ### AI-002 · TESTED (native) · 22.12.2026
 [Run 51095342321](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51095342321/job/157775900301) SUCCESS на a94e014; f7ab0ab меняет только документацию. Все 81 шага Ninja завершены, пять ELF прошли ARM64 и 16 КиБ. DT_NEEDED сверены в AI_TESTING. NDK 28.2.13676358 и CMake 3.31.6 подтверждены для отдельной сборки API 26. APK и устройство не проверялись. На AI-004 сверить упаковку libc++_shared и уведомления NDK. Следующий AI-003 NOT_STARTED.
+
+### AI-003 · IMPLEMENTED, ожидает проверок
+База 6fceb8c. Приватный Messenger-сервис, JNI llama/ggml, последовательный worker, атомарная отмена и диагностика FP16. Native CI теперь сверяет javac -h с ELF. На Android проверить отмену CHECK(16384), отзывчивость UI, смерть клиента, повторное закрытие и устаревшие ID. APK не собирали. AI-004 не начат.

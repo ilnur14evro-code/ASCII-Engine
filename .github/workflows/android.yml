@@ -19,7 +19,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358' 'cmake;3.31.6'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358' 'cmake;3.31.6' 'platforms;android-35'
       - name: ARM64 API 26 native smoke test
         run: |
           set -euo pipefail
@@ -30,7 +30,18 @@ jobs:
           cmake -S src/main/cpp -B native-check -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared
-          cmake --build native-check --target llama ascii --parallel 2
+          cmake --build native-check --target llama ascii ascii_ai --parallel 2
+          mkdir -p native-check/java
+          javac -cp "$ANDROID_HOME/platforms/android-35/android.jar" -h native-check/java -d native-check/java src/main/java/dev/ascii/engine/ai/inference/*.java
+          bridge=$(find native-check -name libascii_ai.so -print -quit)
+          test -n "$bridge"
+          nm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          "$nm" -D --defined-only "$bridge" > native-check/exports
+          for method in open begin check cancel close; do
+            symbol="Java_dev_ascii_engine_ai_inference_NativeBridge_$method"
+            grep -Fw "$symbol" native-check/java/*.h
+            grep -Fw "$symbol" native-check/exports
+          done
           elf="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           test -n "$(find native-check -name libllama.so -print -quit)"
           find native-check -name '*.so' -print0 | while IFS= read -r -d '' so; do

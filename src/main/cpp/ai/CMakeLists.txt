@@ -16,3 +16,7 @@ add_subdirectory("${upstream}" llama-build)
 if(NOT TARGET llama OR TARGET llama-server OR TARGET llama-cli OR TARGET ggml-rpc)
     message(FATAL_ERROR "Unexpected llama target configuration")
 endif()
+
+add_library(ascii_ai SHARED bridge.cpp)
+target_compile_features(ascii_ai PRIVATE cxx_std_20)
+target_link_libraries(ascii_ai PRIVATE llama ggml ggml-base)
