@@ -34,4 +34,9 @@ public class MathTest {
         assertEquals(a.id,w.ray(0,5,0,0,0,1,20));
         assertEquals(b.id,w.rayAll(0,5,0,0,0,1,20).get(1).id);
     }
+    @Test public void dependencyScannerIgnoresCommentsAndStrings(){
+        java.util.List<LuaDependencies.Ref> refs=LuaDependencies.scan("-- require('bad')\nlocal s = \"require('bad')\"\n--[=[ require('bad') ]=]\nlocal m=require('good')\nresources.read('data.txt')");
+        assertEquals(2,refs.size());assertEquals("good",refs.get(0).path);
+        assertEquals(4,refs.get(0).line);assertEquals("data.txt",refs.get(1).path);
+    }
 }

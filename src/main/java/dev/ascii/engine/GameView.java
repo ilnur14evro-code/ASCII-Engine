@@ -40,6 +40,8 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private int[] palette={0xffdddddd};
     private String ramp=" .,:;irsXA253hMHGS#9B&@"; private boolean color=true,paused,dead;
     private double camX,camY=2,camZ=-5,yaw,pitch,fov=70,elapsed,accum,fog=80;
+    private double physicsMs,luaMs,sceneMs,submitMs;
+    private final double[] frameSamples=new double[240];private int sampleCount,sampleIndex;
     private long last; private int fps,frames; private long stamp; private final Handler handler=new Handler(Looper.getMainLooper());
     public interface Failure {void failed(Exception e);}
     private final Failure failure;
@@ -274,6 +276,11 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             for(World.Hit hit:world.rayAll(d(a,1),d(a,2),d(a,3),d(a,4),d(a,5),d(a,6),d(a,7))){
                 LuaTable row=new LuaTable();row.set("id",num(hit.id));row.set("distance",num(hit.distance));t.set(n++,row);
             }return t;});
+        lua.bind("physics","triggers",a->{LuaTable t=new LuaTable();int n=1;
+            for(World.TriggerEvent e:world.drainTriggers()){
+                LuaTable row=new LuaTable();row.set("a",num(e.a));row.set("b",num(e.b));
+                row.set("entered",LuaValue.valueOf(e.entered));t.set(n++,row);
+            }return t;});
         lua.bind("physics","overlapSphere",a->{LuaTable t=new LuaTable();int n=1;
             for(int id:world.overlap(d(a,1),d(a,2),d(a,3),d(a,4)))t.set(n++,num(id));return t;});
         lua.bind("physics","gravity",a->{world.gravity=d(a,1);return none();});
@@ -321,6 +328,11 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("audio","stop",a->{MediaPlayer p=audio.remove(a.checkjstring(1));if(p!=null)p.release();readyAudio.remove(a.checkjstring(1));soundPositions.remove(a.checkjstring(1));return none();});
         lua.bind("audio","position",a->{soundPositions.put(a.checkjstring(1),new double[]{d(a,2),d(a,3),d(a,4),a.optdouble(5,20)});return none();});
         lua.bind("audio","volume",a->{MediaPlayer p=audio.get(a.checkjstring(1));float v=(float)Math.max(0,Math.min(1,d(a,2)));if(p!=null)p.setVolume(v,v);return none();});
+        lua.bind("debug","timings",a->{LuaTable t=new LuaTable();
+            t.set("physicsCpuMs",num(physicsMs));t.set("luaCpuMs",num(luaMs));
+            t.set("sceneCpuMs",num(sceneMs));t.set("submitCpuMs",num(submitMs));
+            t.set("frameMs",num(frameMs));return t;
+        });
         lua.bind("debug","log",a->{try{
             Path p=EngineFiles.resolve(getContext().getFilesDir().toPath(),"ASCIIEngine/logs/game-"+id+".log");
             if(Files.exists(p)&&Files.size(p)>1024*1024)Files.delete(p);
@@ -355,13 +367,16 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         double dt=last==0?0:Math.min(.05,(now-last)*1e-9);last=now;frameMs=dt*1000;
         if(!paused)try{
             elapsed+=dt;accum+=dt;
+            long physicsStart=System.nanoTime();double fixedLua=0;
             while(accum>=1.0/60){
                 Iterator<Map.Entry<Integer,Vehicle>> vi=vehicles.entrySet().iterator();
-                while(vi.hasNext()){Vehicle v=vi.next().getValue();try{v.step(world,terrain,ground);}catch(IllegalArgumentException e){vi.remove();}}
+                while(vi.hasNext()){Vehicle v=vi.next().getValue();try{v.step(world,terrain,ground,1.0/60);}catch(IllegalArgumentException e){vi.remove();}}
                 tracks.step(world,1.0/60);world.step(1.0/60,ground?terrain:null);tools.step(1.0/60);
                 for(Map.Entry<Integer,Double> anim:animations.entrySet())try{world.get(anim.getKey()).yaw+=anim.getValue()/60;}catch(IllegalArgumentException ignored){}
-                lua.call("fixedUpdate",num(1.0/60));accum-=1.0/60;}
-            lua.call("update",num(dt));
+                long callStart=System.nanoTime();lua.call("fixedUpdate",num(1.0/60));
+                fixedLua+=(System.nanoTime()-callStart)*1e-6;accum-=1.0/60;}
+            physicsMs=(System.nanoTime()-physicsStart)*1e-6-fixedLua;long luaStart=System.nanoTime();
+            lua.call("update",num(dt));luaMs=(System.nanoTime()-luaStart)*1e-6+fixedLua;
             Arrays.fill(cells,' ');Arrays.fill(colors,0xffdddddd);Arrays.fill(depth,Double.POSITIVE_INFINITY);
             // The world is rasterized into an offscreen GPU framebuffer.
             // Lua drawing and UI remain in the independent cell overlay.
@@ -369,7 +384,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
                 int x=Math.floorMod(n*73856093,w),y=Math.floorMod(n*19349663+(int)(elapsed*50),h);
                 put(x,y,'|',0xff8294a8,.01);
             }
-            lua.call("draw",LuaValue.NONE);
+            long drawStart=System.nanoTime();lua.call("draw",LuaValue.NONE);luaMs+=(System.nanoTime()-drawStart)*1e-6;
             for(SceneTools.Rect r:tools.buttons()){
                 line(r.x,r.y,r.x+r.w-1,r.y,'-',0xffdddddd);
                 line(r.x,r.y+r.h-1,r.x+r.w-1,r.y+r.h-1,'-',0xffdddddd);
@@ -385,7 +400,10 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             double pan=Math.max(-1,Math.min(1,(x*Math.cos(yaw)-z*Math.sin(yaw))/Math.max(1,p[3]*.25)));
             try{player.setVolume((float)(volume*(1-Math.max(0,pan))),(float)(volume*(1+Math.min(0,pan))));}catch(Exception ignored){}
         }
-        surface.submit(w,h,cells,colors,depth,color,sceneFrame());
+        long sceneStart=System.nanoTime();GlyphSurface.Scene frame=sceneFrame();
+        sceneMs=(System.nanoTime()-sceneStart)*1e-6;long submitStart=System.nanoTime();
+        surface.submit(w,h,cells,colors,depth,color,frame);submitMs=(System.nanoTime()-submitStart)*1e-6;
+        frameSamples[sampleIndex++]=frameMs;sampleIndex%=frameSamples.length;sampleCount=Math.min(frameSamples.length,sampleCount+1);
         if(gesture.length()>0)gesture="";
         frames++;if(now-stamp>1000000000L){fps=frames;frames=0;stamp=now;}
         if(!paused)Choreographer.getInstance().postFrameCallback(this);
@@ -435,7 +453,12 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         for(String name:readyAudio)try{MediaPlayer m=audio.get(name);if(m!=null){if(p)m.pause();else m.start();}}catch(Exception ignored){}
     }
     public void renderMode(int mode){surface.viewMode(mode);}
-    public String profile(){return fps+" FPS · "+String.format(Locale.ROOT,"%.1f",frameMs)+" мс · "+world.all().size()+" объектов";}
+    public String profile(){
+        double[] samples=Arrays.copyOf(frameSamples,sampleCount);Arrays.sort(samples);
+        double p95=sampleCount==0?0:samples[Math.min(sampleCount-1,(int)Math.ceil(sampleCount*.95)-1)];
+        return String.format(Locale.ROOT,"%d FPS · p95 %.1f мс\nCPU: физика %.2f · Lua %.2f · сцена %.2f · отправка %.2f мс",
+            fps,p95,physicsMs,luaMs,sceneMs,submitMs);
+    }
     public void reload()throws IOException{
         LuaRuntime previous=lua;String state=null;
         try{Varargs v=previous.call("onSave",LuaValue.NONE);if(v.narg()>0)state=v.arg1().tojstring();}catch(Exception ignored){}

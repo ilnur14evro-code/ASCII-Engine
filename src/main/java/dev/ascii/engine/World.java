@@ -9,6 +9,19 @@ public final class World {
     }
     private final Map<Integer,Body> bodies=new LinkedHashMap<>();
     private int next=1;
+    private Set<Long> triggerPairs=new HashSet<>();
+    private final ArrayDeque<TriggerEvent> triggerEvents=new ArrayDeque<>();
+    public static final class TriggerEvent {
+        public final int a,b;public final boolean entered;
+        TriggerEvent(long pair,boolean entered){a=(int)(pair>>>32);b=(int)pair;this.entered=entered;}
+    }
+    private void triggerEvent(long pair,boolean entered){
+        if(triggerEvents.size()>=8192)triggerEvents.removeFirst();
+        triggerEvents.addLast(new TriggerEvent(pair,entered));
+    }
+    public List<TriggerEvent> drainTriggers(){
+        List<TriggerEvent> result=new ArrayList<>(triggerEvents);triggerEvents.clear();return result;
+    }
     public Body add(double x,double y,double z,double r){
         if(bodies.size()>=2048)throw new IllegalStateException("Лимит объектов");
         Body b=new Body();b.id=next++;b.x=x;b.y=y;b.z=z;b.r=Math.max(.001,r);bodies.put(b.id,b);return b;
@@ -16,7 +29,7 @@ public final class World {
     public Body get(int id){Body b=bodies.get(id);if(b==null)throw new IllegalArgumentException("Нет объекта "+id);return b;}
     public void remove(int id){bodies.remove(id);for(Body b:bodies.values())if(b.parent==id)b.parent=0;}
     public Collection<Body> all(){return bodies.values();}
-    public void clear(){bodies.clear();}
+    public void clear(){bodies.clear();triggerPairs.clear();triggerEvents.clear();}
     public double gravity=-9.81;
     public void step(double dt){step(dt,null);}
     public void step(double dt,Terrain terrain){
@@ -30,20 +43,35 @@ public final class World {
                 b.vz*=Math.max(0,1-b.friction*dt);
             }
         }
+        Set<Long> nextTriggers=new HashSet<>();
         List<Body> a=new ArrayList<>(bodies.values());
         a.sort(Comparator.comparingDouble(b->b.x-b.r));
         for(int i=0;i<a.size();i++)for(int j=i+1;j<a.size();j++){
-            Body p=a.get(i),q=a.get(j);if(q.x-q.r>p.x+p.r)break;if(p.trigger||q.trigger||(!p.dynamic&&!q.dynamic))continue;
+            Body p=a.get(i),q=a.get(j);if(q.x-q.r>p.x+p.r)break;if(!p.trigger&&!q.trigger&&!p.dynamic&&!q.dynamic)continue;
             double x=q.x-p.x,y=q.y-p.y,z=q.z-p.z,d=Math.sqrt(x*x+y*y+z*z),r=p.r+q.r;
             if(d>=r)continue;
+            if(p.trigger||q.trigger){
+                int lo=Math.min(p.id,q.id),hi=Math.max(p.id,q.id);
+                if(nextTriggers.size()<8192)nextTriggers.add(((long)lo<<32)|(hi&0xffffffffL));
+                continue;
+            }
             if(d<1e-8){x=1;y=0;z=0;d=0;}else{x/=d;y/=d;z/=d;}
             double u=p.dynamic?1/Math.max(.001,p.mass):0,v=q.dynamic?1/Math.max(.001,q.mass):0;
             double fix=(r-d)/(u+v);
             p.x-=x*fix*u;p.y-=y*fix*u;p.z-=z*fix*u;q.x+=x*fix*v;q.y+=y*fix*v;q.z+=z*fix*v;
             double speed=(q.vx-p.vx)*x+(q.vy-p.vy)*y+(q.vz-p.vz)*z;
             if(speed<0){double k=-(1+Math.min(p.bounce,q.bounce))*speed/(u+v);
-                p.vx-=k*x*u;p.vy-=k*y*u;p.vz-=k*z*u;q.vx+=k*x*v;q.vy+=k*y*v;q.vz+=k*z*v;}
+                p.vx-=k*x*u;p.vy-=k*y*u;p.vz-=k*z*u;q.vx+=k*x*v;q.vy+=k*y*v;q.vz+=k*z*v;
+                double rx=q.vx-p.vx,ry=q.vy-p.vy,rz=q.vz-p.vz,normal=rx*x+ry*y+rz*z;
+                double tx=rx-normal*x,ty=ry-normal*y,tz=rz-normal*z,tl=Math.sqrt(tx*tx+ty*ty+tz*tz);
+                if(tl>1e-8){double f=Math.min(tl/(u+v),Math.sqrt(p.friction*q.friction)*k)/tl;
+                    p.vx+=tx*f*u;p.vy+=ty*f*u;p.vz+=tz*f*u;
+                    q.vx-=tx*f*v;q.vy-=ty*f*v;q.vz-=tz*f*v;}
+            }
         }
+        for(long pair:nextTriggers)if(!triggerPairs.contains(pair))triggerEvent(pair,true);
+        for(long pair:triggerPairs)if(!nextTriggers.contains(pair))triggerEvent(pair,false);
+        triggerPairs=nextTriggers;
     }
     public static final class Hit {
         public final int id; public final double distance;

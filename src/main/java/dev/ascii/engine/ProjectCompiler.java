@@ -20,17 +20,17 @@ public final class ProjectCompiler {
             if(!n.endsWith(".lua"))continue;
             Path p=EngineFiles.resolve(root,n);String key=EngineFiles.sha(p);
             String source=EngineFiles.read(p);
-            java.util.regex.Matcher imports=java.util.regex.Pattern.compile("\\brequire\\s*\\(\\s*['\\x22]([A-Za-z_][A-Za-z_0-9.]*)['\\x22]\\s*\\)").matcher(source);
-            while(imports.find()){
-                String module=imports.group(1).replace('.','/')+".lua";
-                try{if(!Files.isRegularFile(EngineFiles.resolve(root,module)))r.errors.add(n+": отсутствует модуль "+module);}
-                catch(IOException e){r.errors.add(n+": "+e.getMessage());}
-            }
-            java.util.regex.Matcher resources=java.util.regex.Pattern.compile("(?:resources\\.read|resources\\.mesh|audio\\.play|scene\\.load)\\s*\\(\\s*['\\x22]([^'\\x22]+)['\\x22]").matcher(source);
-            while(resources.find()){
-                String resource=resources.group(1);
-                try{if(!Files.isRegularFile(EngineFiles.resolve(root,resource)))r.errors.add(n+": отсутствует ресурс "+resource);}
-                catch(IOException e){r.errors.add(n+": "+e.getMessage());}
+            for(LuaDependencies.Ref ref:LuaDependencies.scan(source)){
+                String name=ref.path;
+                if(ref.kind.equals("module")){
+                    if(!name.matches("[A-Za-z_][A-Za-z_0-9]*(\\.[A-Za-z_][A-Za-z_0-9]*)*")){
+                        r.errors.add(n+":"+ref.line+": неверное имя модуля");continue;
+                    }
+                    name=name.replace('.','/')+".lua";
+                }
+                try{if(!Files.isRegularFile(EngineFiles.resolve(root,name)))
+                    r.errors.add(n+":"+ref.line+": отсутствует "+(ref.kind.equals("module")?"модуль ":"ресурс ")+name);}
+                catch(IOException e){r.errors.add(n+":"+ref.line+": "+e.getMessage());}
             }
             Path marker=EngineFiles.resolve(cache,key+".ok");
             if(Files.exists(marker)&&Files.isRegularFile(EngineFiles.resolve(cache,key+".luac"))){r.cached++;continue;}

@@ -485,10 +485,14 @@ public class Main extends Activity {
         }));
     }
     private void completion(){
-        List<String> api=Arrays.asList("ascii.text","ascii.put","ascii.line","ascii.get","ascii.gradient","engine.size",
-            "camera.set","camera.fov","entity.sphere","entity.position","entity.remove","scene.clear","physics.body",
-            "physics.velocity","physics.raycast","physics.gravity","world.height","world.noise","input.touches",
-            "input.sensor","input.vibrate","storage.save","storage.load","resources.read","audio.play","audio.stop","audio.volume","time.now","debug.log");
+        List<String> api=Arrays.asList("engine.size","ascii.text","ascii.put","ascii.line","ascii.get","ascii.clear","ascii.fill","ascii.rect",
+            "ascii.blit","ascii.setPalette","ascii.setGradient","ascii.exportTxt","camera.set","camera.fov","camera.screenPointToRay",
+            "entity.sphere","entity.position","entity.remove","scene.clear","physics.body","physics.velocity","physics.raycast",
+            "physics.raycastAll","physics.addForce","physics.addImpulse","physics.gravity","world.height","world.noise","input.touches",
+            "input.sensor","input.vibrate","storage.save","storage.load","resources.read","audio.play","audio.stop","audio.volume",
+            "animation.play","animation.pause","animation.resume","animation.seek","animation.speed","animation.stop","time.now",
+            "vec3.new","vec3.dot","vec3.cross","vec3.normalize","mat4.inverse","mat4.transform","quat.slerp","noise.fbm",
+            "noise.simplex2","noise.perlin3","graphics.paletteMode","debug.timings","debug.log");
         choose("API",api,n->editor.insert(api.get(n)));
     }
     private void checkOrThrow(Path p)throws Exception{
