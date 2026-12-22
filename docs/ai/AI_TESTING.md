@@ -85,3 +85,6 @@ Lifecycle перед EOS проверяет отклонение limit=context �
 
 ### AI-010 · контроль 51125317503
 [51125317503](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51125317503): Generation profiles OK, JNI lifecycle OK (включая configure и EOS). lintDebug: единственная ошибка WrongConstant в GenerationDialog исправлена именованной константой VERTICAL без отключения lint. 37 предупреждений. Требуется повторный результат APK и SHA-256; устройство не проверено. AI-011 не начат.
+
+### AI-010 · GenerationTest
+Дополнительно: 80 допустимых граничных комбинаций с сериализацией и 16 случаев восстановления независимой копии профиля при повреждённых настройках. Не входят в запуск de5a1c3; выполнить при следующем lifecycle.
