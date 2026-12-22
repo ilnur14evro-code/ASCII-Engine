@@ -140,6 +140,7 @@ public class Main extends Activity {
         });
     }
     private void homePage()throws Exception{
+        button("Настройки генерации ИИ",()->dev.ascii.engine.ai.inference.GenerationDialog.show(this));
         button("ИИ-ассистент",()->safe(()->{
             ArrayList<String> ids=new ArrayList<>();
             for(Path path:projects.list())ids.add(path.getFileName().toString());

@@ -17,6 +17,7 @@ import static dev.ascii.engine.ai.inference.InferenceService.*;
 public final class ChatActivity extends Activity {
     static final class Session implements ServiceConnection {
         final Context app;
+        final int[] settings;
         final SQLiteDatabase db;
         final Messenger inbox=new Messenger(new Handler(Looper.getMainLooper(),this::receive));
         ChatActivity screen;
@@ -26,7 +27,7 @@ public final class ChatActivity extends Activity {
         long chat,serial;
         boolean bound,ready,busy,stopping;
         Session(Context app,String project){
-            this.app=app;this.project=project;
+            this.app=app;settings=GenerationDialog.current(app);this.project=project;
             db=app.openOrCreateDatabase("assistant.db",0,null);
             db.execSQL("CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,title TEXT)");
             db.execSQL("CREATE TABLE IF NOT EXISTS turns(id INTEGER PRIMARY KEY,chat INTEGER,role TEXT,body TEXT)");
@@ -71,7 +72,7 @@ public final class ChatActivity extends Activity {
         }
         void send(int op){
             if(service==null)return;
-            Message m=Message.obtain(null,op);m.replyTo=inbox;m.arg1=512;
+            Message m=Message.obtain(null,op);m.replyTo=inbox;m.arg1=settings[6];if(op==LOAD)m.getData().putIntArray("generation",settings);
             m.getData().putLong("requestId",op==CANCEL?serial:++serial);
             if(op==LOAD)m.getData().putString("modelId",model);
             if(op==GENERATE)m.getData().putString("prompt",question);

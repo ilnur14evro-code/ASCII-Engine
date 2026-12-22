@@ -12,6 +12,7 @@
 // One backend per inference process. Cancellation never waits on the worker lock.
 namespace {
 std::mutex lifecycle;
+jint options[10]={0,40,90,5,100,2048,512,2,128,0};
 using Model = std::unique_ptr<llama_model, decltype(&llama_model_free)>;
 using Context = std::unique_ptr<llama_context, decltype(&llama_free)>;
 Model model(nullptr, llama_model_free);
@@ -124,7 +125,7 @@ static jint readModel(JNIEnv* env, jlong id, jlong request,
         int train = llama_model_n_ctx_train(probe.get());
         if (len<=0 || len>=int(sizeof(arch)) || layers<1 || layers>256 || emb<1 || emb>32768 ||
             train<1 || llama_model_size(probe.get())>uint64_t(bytes)) return -6;
-        int tokens = train<2048 ? train : 2048;
+        int tokens = std::min(train,int(options[5]));
         // Full-width FP16 K+V allowance plus recurrent/compute and allocator slack.
         int64_t needed = bytes + bytes/8 + 512*mib + 4LL*layers*emb*tokens;
         jlong values[6] = {needed, layers, emb, tokens, mmapSupported, train};
@@ -142,8 +143,8 @@ static jint readModel(JNIEnv* env, jlong id, jlong request,
         if (!next) return failed;
         auto cfg = llama_context_default_params();
         cfg.n_ctx=tokens;
-        cfg.n_threads=cfg.n_threads_batch=2;
-        cfg.n_batch=cfg.n_ubatch=tokens<128 ? tokens : 128;
+        cfg.n_threads=cfg.n_threads_batch=options[7];
+        cfg.n_batch=cfg.n_ubatch=std::min(tokens,int(options[8]));
         Context ctx(llama_init_from_model(next.get(),cfg),llama_free);
         if (running.load()!=request) return cancelled;
         if (!ctx) return failed;
@@ -185,7 +186,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(generate)(JNIEnv* e,jclass,jlong id
         llama_model_meta_val_str(m,"general.architecture",arch,sizeof arch);
         std::string prompt;
         if(std::strncmp(arch,"qwen35",6)==0){
-            prompt="<|im_start|>user\n"+user+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+            prompt="<|im_start|>user\n"+user+"<|im_end|>\n<|im_start|>assistant\n"+(options[9]?"<think>\n":"<think>\n\n</think>\n\n");
         }else if(tmpl){
             llama_chat_message msg{"user",user.c_str()};
             std::vector<char> buf(131072);
@@ -201,12 +202,26 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(generate)(JNIEnv* e,jclass,jlong id
         llama_memory_clear(llama_get_memory(ctx),true);
         for(int pos=0;pos<size;){
             if(!live())return cancelled;
-            int k=std::min(32,size-pos);
+            int k=std::min(int(llama_n_batch(ctx)),size-pos);
             if(llama_decode(ctx,llama_batch_get_one(ids.data()+pos,k)))return failed;
             pos+=k;
         }
-        std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_init_greedy(),llama_sampler_free);
+        std::unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
         if(!sampler)return failed;
+        auto add=[&](llama_sampler* stage){
+            if(!stage)return false;
+            llama_sampler_chain_add(sampler.get(),stage);return true;
+        };
+        if(options[4]!=100&&!add(llama_sampler_init_penalties(64,options[4]/100.f,0.f,0.f)))return failed;
+        if(options[0]==0){
+            if(!add(llama_sampler_init_greedy()))return failed;
+        }else{
+            if(options[1]&&!add(llama_sampler_init_top_k(options[1])))return failed;
+            if(!add(llama_sampler_init_top_p(options[2]/100.f,1))||
+               !add(llama_sampler_init_min_p(options[3]/100.f,1))||
+               !add(llama_sampler_init_temp(options[0]/100.f))||
+               !add(llama_sampler_init_dist(LLAMA_DEFAULT_SEED)))return failed;
+        }
         std::vector<char> buf(65536);
         for(int j=0;j<limit;j++){
             if(!live())return cancelled;
@@ -226,4 +241,18 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(generate)(JNIEnv* e,jclass,jlong id
         }
         return 0;
     }catch(...){return failed;}
+}
+
+extern "C" JNIEXPORT jint JNICALL Java_dev_ascii_engine_ai_inference_NativeBridge_configure(JNIEnv* env,jclass,jlong id,jlong req,jintArray values){
+    try{
+        std::lock_guard lock(lifecycle);
+        if(!id||id!=active||!req||running.load()!=req||context||!values||env->GetArrayLength(values)!=10)return -1;
+        jint v[10];env->GetIntArrayRegion(values,0,10,v);
+        if(env->ExceptionCheck())return -1;
+        constexpr int low[]={0,0,1,0,50,512,1,1,8,0},high[]={200,200,100,100,200,2048,2047,8,256,1};
+        for(int i=0;i<10;i++)if(v[i]<low[i]||v[i]>high[i])return -1;
+        if(v[6]>=v[5])return -1;
+        for(int i=0;i<10;i++)options[i]=v[i];
+        return 0;
+    }catch(...){return -3;}
 }

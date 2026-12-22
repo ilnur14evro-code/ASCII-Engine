@@ -66,12 +66,16 @@ public final class InferenceService extends Service {
         }
         String key = msg.getData().getString("modelId");
         String prompt=msg.getData().getString("prompt");
+        int[] generation=msg.getData().getIntArray("generation");
+        if(generation==null)generation=Generation.defaults[0];
+        if(!Generation.valid(generation)){reply(to,op,id,-1);return true;}
+        final int[] settings=generation.clone();
         pending = last = id;
-        WORK.execute(() -> execute(to, op, id, passes, key, prompt));
+        WORK.execute(() -> execute(to, op, id, passes, key, prompt,settings));
         return true;
     }
 
-    private void execute(Messenger to, int op, long id, int passes, String key, String prompt) {
+    private void execute(Messenger to, int op, long id, int passes, String key, String prompt,int[] settings) {
         long[] info = new long[6];
         long before = op == LOAD || op == UNLOAD ? Debug.getPss() : 0;
         int result = -3;
@@ -94,7 +98,8 @@ public final class InferenceService extends Service {
                             else result=new java.io.File(getFilesDir(),"ai/models/"+key).delete()?0:-3;
                         }
                         else if (op == LOAD) {
-                            result = load(key, id, info);
+                            result=NativeBridge.configure(session,id,settings);
+                            if(result==0)result = load(key, id, info);
                             if(result==0) loaded=key;
                         }
                         else if (op == UNLOAD) { result = NativeBridge.unload(session); if(result==0) loaded=null; }

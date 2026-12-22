@@ -84,3 +84,6 @@ d307bbe: EOS OK, JNI lifecycle OK. Отмена в ходе выдачи про�
 
 ### AI-009 · TESTED (host) · [51121702068](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51121702068)
 41a7684: Chat code extraction OK, JNI lifecycle OK. Отдельно проверены SQL-запросы истории. Пересоздание экрана на Android не подтверждено. AI-010 не начат.
+
+### AI-010 · IMPLEMENTED · CHECK_PENDING
+Главная → Настройки генерации ИИ. Четыре независимых профиля, снимок при входе в чат, настройки LOAD → JNI. CPU, GPU выключен. Контрольная сборка запрошена, SHA APK и результаты ожидаются. AI-011 не начат.

@@ -24,9 +24,11 @@ jobs:
           cmake -S tools/jni -B host -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build host --target ascii_ai --parallel 3
           javac -d host/classes src/main/java/dev/ascii/engine/ai/inference/NativeBridge.java tools/jni/Lifecycle.java
-          javac -cp "$ANDROID_HOME/platforms/android-35/android.jar:host/classes" -d host/classes src/main/java/dev/ascii/engine/ai/inference/{ImportActivity,ModelStore,ModelsActivity,ModelInfo,InferenceService,Transfer,DownloadActivity,DownloadService,ChatActivity,ChatMarkup}.java tools/jni/ImportTest.java
+          javac -cp "$ANDROID_HOME/platforms/android-35/android.jar:host/classes" -d host/classes src/main/java/dev/ascii/engine/ai/inference/{ImportActivity,ModelStore,ModelsActivity,ModelInfo,InferenceService,Transfer,DownloadActivity,DownloadService,ChatActivity,ChatMarkup,Generation,GenerationDialog}.java tools/jni/ImportTest.java
           java -Xmx48m -cp host/classes dev.ascii.engine.ai.inference.ImportTest
           javac -cp host/classes -d host/classes tools/jni/MetadataTest.java
+          javac -cp host/classes -d host/classes tools/jni/GenerationTest.java
+          java -cp host/classes dev.ascii.engine.ai.inference.GenerationTest
           javac -cp host/classes -d host/classes tools/jni/ChatTest.java
           java -cp host/classes dev.ascii.engine.ai.inference.ChatTest
           javac -cp host/classes -d host/classes tools/jni/TransferTest.java
