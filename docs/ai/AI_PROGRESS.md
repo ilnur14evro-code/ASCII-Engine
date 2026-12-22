@@ -51,3 +51,6 @@ CHECK_PENDING
 
 ### AI-005 · IMPLEMENTED · CHECK_PENDING
 Настройки → Импорт модели GGUF. Приватный процесс :modelimport, SAF, поток, SHA-256, native probe без загрузки весов. Проверить [jni-test] и реальный SAF. AI-006 не начат.
+
+### AI-005 · TESTED (host) · [51109625392](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51109625392)
+Версия 1c9b1832a6eb64956657b40ea28e4df599ec811f: lifecycle SUCCESS, транспорт и JNI проверены отдельно. Не VERIFIED_ON_DEVICE: нужен реальный SAF с GGUF >4 ГБ. AI-006 не начат.
