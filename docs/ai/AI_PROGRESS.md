@@ -75,3 +75,6 @@ JNI decode, поток UTF-8, остановка, метрики, Messenger. К�
 
 ### AI-008 · CHECK_PENDING · расширена проверка отмены
 [EOS 51119153792](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51119153792). Сверен однорепличный шаблон без thinking. Реальное устройство не проверено. AI-009 не начат.
+
+### AI-008 · TESTED (host) · [51119489170](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51119489170)
+d307bbe: EOS OK, JNI lifecycle OK. Отмена в ходе выдачи прошла. Контрольный APK 5c69eb0 не пересобирался: менялись тесты и документы. AI-009 не начат.
