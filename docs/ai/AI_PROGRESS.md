@@ -32,3 +32,6 @@ Run 51096620505: 83/83, javac Android 35, все пять экспортов JNI
 
 ### AI-004 · IMPLEMENTED, приёмка открыта
 Приватный LOAD/UNLOAD, metadata no_alloc, оценка RAM, mmap, проверка тензоров и RAII. Контрольный push запускает APK и lifecycle. Внести SHA исходников и APK из Record checkpoint hashes. Требуются реальная модель, повторные циклы, пик PSS и проверки устройства. AI-005 не начат.
+
+### AI-004 · CHECK_PENDING · цикл 1
+Сбои 51097919622 и 51097975013: обращение к устаревшему use_mmap. Исправлен bridge под c755a728, без смены версий. Новый push [ai-checkpoint] проверяет APK и lifecycle. Требуется подтвердить оба задания, SHA APK и публикацию. AI-005 не начат.

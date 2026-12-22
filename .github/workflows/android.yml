@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   lifecycle:
-    if: contains(github.event.head_commit.message, '[jni-test]')
+    if: contains(github.event.head_commit.message, '[jni-test]') || contains(github.event.head_commit.message, '[ai-checkpoint]')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -91,7 +91,7 @@ jobs:
         run: python3 -m unittest discover -s tools/tests -v
       - run: gradle assembleDebug testDebugUnitTest lintDebug --continue
       - name: Record checkpoint hashes
-        if: always()
+        if: success()
         run: |
           echo "$GITHUB_SHA"
           sha256sum build/outputs/apk/debug/*.apk

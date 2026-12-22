@@ -25,3 +25,6 @@ Release android-26 arm64-v8a: libascii.so, libllama.so, libggml.so, libggml-base
 
 ### AI-003 · проверка IPC на устройстве
 На контрольной сборке привязаться к сервису через явный Intent из теста приложения. После OPEN(1) отправить CHECK(2, 16384) и запланировать CANCEL(2) через 2 мс. Фиксировать интервалы Choreographer до и во время нагрузки, задержку ответа и число терминальных событий. Если CHECK закончился раньше CANCEL, это не доказательство отмены. Требуется один CANCELLED без блокировки UI. Затем CLOSE(3), CLOSE(4), новый OPEN(5). Повторить с гибелью клиента и убедиться, что следующий клиент получает сессию. Не считать host-тест проверкой Binder.
+
+### AI-004 · регрессия API загрузки
+После успешных проверок AI-003 коммиты 0ca0d5e и 2a1c270 добавили загрузчик, IPC и тесты. Clang arm64 и GCC host одинаково отклонили bridge.cpp:110,128. В include/llama.h c755a728 используется load_mode: MMAP при llama_supports_mmap(), иначе NONE. Метрика info[4] отражает выбор режима. Отсутствие APK при SHA256 было следствием ошибки Ninja. Маркер [ai-checkpoint] запускает обычные Gradle assembleDebug, unit, lint и дополнительно host lifecycle. Сверить SHA из Record checkpoint hashes только после успешного Gradle.

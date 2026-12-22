@@ -107,7 +107,8 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(load)(JNIEnv* env, jclass, jlong id
         if (budget < bytes+512*mib) return -5;
         auto params = llama_model_default_params();
         params.n_gpu_layers = 0;
-        params.use_mmap = llama_supports_mmap();
+        const bool mmapSupported = llama_supports_mmap();
+        params.load_mode = mmapSupported ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
         params.no_alloc = true;
         params.progress_callback_user_data = &request;
         params.progress_callback = [](float,void* arg) {
@@ -125,7 +126,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(load)(JNIEnv* env, jclass, jlong id
         int tokens = train<2048 ? train : 2048;
         // Full-width FP16 K+V allowance plus recurrent/compute and allocator slack.
         int64_t needed = bytes + bytes/8 + 512*mib + 4LL*layers*emb*tokens;
-        jlong values[6] = {needed, layers, emb, tokens, params.use_mmap, train};
+        jlong values[6] = {needed, layers, emb, tokens, mmapSupported, train};
         env->SetLongArrayRegion(info,0,6,values);
         if (env->ExceptionCheck()) return failed;
         probe.reset();
