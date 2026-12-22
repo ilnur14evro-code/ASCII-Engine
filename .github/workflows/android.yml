@@ -7,6 +7,24 @@ on:
 permissions:
   contents: read
 jobs:
+  lifecycle:
+    if: contains(github.event.head_commit.message, '[jni-test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          set -eu
+          cmake -S tools/jni -B host -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build host --target ascii_ai --parallel 3
+          javac -d host/classes src/main/java/dev/ascii/engine/ai/inference/NativeBridge.java tools/jni/Lifecycle.java
+          timeout 45 java -Xcheck:jni -Djava.library.path=host/backend -cp host/classes dev.ascii.engine.ai.inference.Lifecycle
   native:
     if: contains(github.event.head_commit.message, '[ai-native]')
     runs-on: ubuntu-latest
@@ -52,7 +70,7 @@ jobs:
             done
           done
   apk:
-    if: "!contains(github.event.head_commit.message, '[ai-native]')"
+    if: "!contains(github.event.head_commit.message, '[ai-native]') && !contains(github.event.head_commit.message, '[jni-test]')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

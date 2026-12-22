@@ -19,3 +19,6 @@
 
 ### Результат AI-002 · job 157775900301
 Release android-26 arm64-v8a: libascii.so, libllama.so, libggml.so, libggml-base.so, libggml-cpu.so; 5 AArch64, LOAD >= 16384. Объединение DT_NEEDED: три перечисленные ggml-библиотеки, libc++_shared.so (NDK), libc.so, libdl.so, libm.so, libEGL.so, libGLESv2.so. Неожиданных зависимостей нет. Конфигурация прошла запрет целей llama-server, llama-cli, ggml-rpc. SHA и cmp MIT прошли. Проверка не охватывает архив APK: на AI-004 проверить включение LLVM notices из конкретного NDK, разрешение shared-библиотек и выравнивание внутри APK.
+
+### AI-003 · [jni-test]
+Задание lifecycle запускает JVM -Xcheck:jni и настоящий bridge.cpp на Linux. Проверяются конфликт владения, чужая и повторная отмена, отмена длительного FP16 CHECK из второго потока, двойное закрытие, повторная инициализация и устаревший handle. Сигнал старта предшествует JNI, поэтому тест не доказывает момент входа в цикл. На Android отдельно проверить отклик UI и Binder при отмене.

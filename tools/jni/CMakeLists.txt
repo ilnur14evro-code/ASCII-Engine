@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(lifecycle LANGUAGES C CXX)
+find_package(JNI REQUIRED)
+add_subdirectory(../../src/main/cpp/ai backend)
+target_include_directories(ascii_ai PRIVATE ${JNI_INCLUDE_DIRS})
+set_target_properties(ascii_ai PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/backend")
