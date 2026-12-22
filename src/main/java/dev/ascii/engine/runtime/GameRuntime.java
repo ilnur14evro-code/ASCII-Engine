@@ -8,6 +8,9 @@ public interface GameRuntime {
     void start(String entry) throws IOException;
     Varargs call(String name,Varargs args);
     void bind(String namespace,String name,LuaRuntime.Function handler);
+    void update(double dt);
+    void fixedUpdate(double step);
+    void render();
     void trace(boolean enabled);
     String traceText();
 }

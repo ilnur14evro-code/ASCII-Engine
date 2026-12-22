@@ -23,6 +23,18 @@ final class LuaAdapter implements GameRuntime {
         engine.bind(namespace,name,handler);
     }
 
+    public void update(double dt){
+        engine.call("update",org.luaj.vm2.LuaValue.valueOf(dt));
+    }
+
+    public void fixedUpdate(double step){
+        engine.call("fixedUpdate",org.luaj.vm2.LuaValue.valueOf(step));
+    }
+
+    public void render(){
+        engine.call("draw",org.luaj.vm2.LuaValue.NONE);
+    }
+
     public void trace(boolean enabled){
         engine.trace(enabled);
     }

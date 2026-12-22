@@ -499,11 +499,11 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
                 }
                 tracks.step(world,step);if(!physicsPaused)world.step(step,ground?terrain:null);tools.step(step);
                 for(Map.Entry<Integer,Double> anim:animations.entrySet())try{world.get(anim.getKey()).yaw+=anim.getValue()*step;}catch(IllegalArgumentException ignored){}
-                long callStart=System.nanoTime();lua.call("fixedUpdate",num(step));
+                long callStart=System.nanoTime();lua.fixedUpdate(step);
                 fixedLua+=(System.nanoTime()-callStart)*1e-6;accum-=step;}
             if(accum>=fixedDelta){droppedSteps+=(int)(accum/fixedDelta);accum%=fixedDelta;}
             physicsMs=(System.nanoTime()-physicsStart)*1e-6-fixedLua;long luaStart=System.nanoTime();
-            lua.call("update",num(dt));luaMs=(System.nanoTime()-luaStart)*1e-6+fixedLua;
+            lua.update(dt);luaMs=(System.nanoTime()-luaStart)*1e-6+fixedLua;
             Arrays.fill(cells,' ');Arrays.fill(colors,0xffdddddd);Arrays.fill(depth,Double.POSITIVE_INFINITY);
             // The world is rasterized into an offscreen GPU framebuffer.
             // Lua drawing and UI remain in the independent cell overlay.
@@ -511,7 +511,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
                 int x=Math.floorMod(n*73856093,w),y=Math.floorMod(n*19349663+(int)(elapsed*50),h);
                 put(x,y,'|',0xff8294a8,.01);
             }
-            long drawStart=System.nanoTime();lua.call("draw",LuaValue.NONE);luaMs+=(System.nanoTime()-drawStart)*1e-6;
+            long drawStart=System.nanoTime();lua.render();luaMs+=(System.nanoTime()-drawStart)*1e-6;
             for(SceneTools.Rect r:tools.buttons()){
                 line(r.x,r.y,r.x+r.w-1,r.y,'-',0xffdddddd);
                 line(r.x,r.y+r.h-1,r.x+r.w-1,r.y+r.h-1,'-',0xffdddddd);
@@ -591,10 +591,10 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             fps,p95,physicsMs,luaMs,sceneMs,submitMs);
     }
     public void reload()throws IOException{
-        LuaRuntime previous=lua;String state=null;
+        dev.ascii.engine.runtime.GameRuntime previous=lua;String state=null;
         try{Varargs v=previous.call("onSave",LuaValue.NONE);if(v.narg()>0)state=v.arg1().tojstring();}catch(Exception ignored){}
         try{
-            lua=new LuaRuntime(root,EngineFiles.resolve(getContext().getFilesDir().toPath(),"ASCIIEngine/cache/lua-v1/"+id));bind();lua.start(ProjectManifest.read(root).entry);lua.call("init",LuaValue.NONE);
+            lua=dev.ascii.engine.runtime.RuntimeRegistry.open(ProjectManifest.read(root),root,EngineFiles.resolve(getContext().getFilesDir().toPath(),"ASCIIEngine/cache/lua-v1/"+id));bind();lua.start(ProjectManifest.read(root).entry);lua.call("init",LuaValue.NONE);
             if(state!=null)lua.call("onLoad",str(state));
         }catch(Exception e){lua=previous;throw new IOException("Ошибка перезагрузки",e);}
     }
