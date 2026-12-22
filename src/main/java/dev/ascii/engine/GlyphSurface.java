@@ -13,12 +13,24 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
     private static final String FRAG=
         "precision highp float; varying vec2 uv; uniform sampler2D cells,ink,atlas,world,ramp,history; uniform vec2 grid;" +
         "uniform float colored,encode,historyValid,viewMode,paletteMode,stability;" +
+        "uniform vec3 eyeDelta;uniform vec2 anglesNow,anglesPrev,lensNow,lensPrev,farPair;" +
+        "vec4 reproject(vec2 q,float depth){float z=depth*farPair.x;" +
+        "vec3 v=vec3((q*2.-1.)*lensNow*z,z);float c=cos(anglesNow.y),s=sin(anglesNow.y);" +
+        "float y=v.y*c+v.z*s;float b=-v.y*s+v.z*c;" +
+        "c=cos(anglesNow.x);s=sin(anglesNow.x);vec3 w=vec3(v.x*c+b*s,y,-v.x*s+b*c);" +
+        "if(depth<.999)w+=eyeDelta;" +
+        "c=cos(anglesPrev.x);s=sin(anglesPrev.x);float x=w.x*c-w.z*s;b=w.x*s+w.z*c;" +
+        "c=cos(anglesPrev.y);s=sin(anglesPrev.y);y=w.y*c-b*s;z=w.y*s+b*c;" +
+        "if(z<=.05)return vec4(-1.);vec2 uvp=.5+.5*vec2(x,y)/(z*lensPrev);" +
+        "if(any(lessThan(uvp,vec2(0.)))||any(greaterThan(uvp,vec2(1.))))return vec4(-1.);" +
+        "vec4 h=texture2D(history,uvp);float expected=depth>=.999?1.:z/farPair.y;" +
+        "if(h.b<=0.||abs(h.b-expected)>.016+expected*.02)return vec4(-1.);return h;}" +
         "vec3 pal(vec3 c){vec3 best=vec3(0.);float err=100.; {vec3 v=vec3(0.0,0.0,0.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.5019607843137255,0.0,0.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.0,0.5019607843137255,0.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.5019607843137255,0.5019607843137255,0.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.0,0.0,0.5019607843137255);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.5019607843137255,0.0,0.5019607843137255);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.0,0.5019607843137255,0.5019607843137255);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.7529411764705882,0.7529411764705882,0.7529411764705882);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.5019607843137255,0.5019607843137255,0.5019607843137255);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(1.0,0.0,0.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.0,1.0,0.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(1.0,1.0,0.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.0,0.0,1.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(1.0,0.0,1.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(0.0,1.0,1.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}} {vec3 v=vec3(1.0,1.0,1.0);float e=dot(c-v,c-v);if(e<err){err=e;best=v;}}return best;}float level(float c){float v=c*255.;return (v<47.5?0.:v<115.?95.:v<155.?135.:v<195.?175.:v<235.?215.:255.)/255.;}vec3 quant(vec3 c){if(paletteMode<.5)return vec3(.8667);if(paletteMode<1.5)return pal(c);if(paletteMode<2.5){vec3 q=vec3(level(c.r),level(c.g),level(c.b));float g=clamp(floor((dot(c,vec3(.2126,.7152,.0722))*255.-8.)/10.+.5),0.,23.);vec3 gray=vec3((8.+10.*g)/255.);vec3 base=pal(c);vec3 best=distance(c,gray)<distance(c,q)?gray:q;return distance(c,base)<distance(c,best)?base:best;}if(paletteMode>3.5)return vec3(dot(c,vec3(.2126,.7152,.0722)));return c;}" +
         "float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}" +
         "void main(){ vec2 p=min(uv*grid,grid-vec2(.0001)); vec2 cell=floor(p); vec2 at=(cell+.5)/grid;" +
         "if(encode<.5&&viewMode>.5&&viewMode<1.5){gl_FragColor=vec4(texture2D(world,vec2(uv.x,1.-uv.y)).rgb,1.);return;}" +
         "if(encode<.5&&viewMode>3.5){float z=texture2D(world,vec2(uv.x,1.-uv.y)).a;gl_FragColor=vec4(vec3(z),1.);return;}" +
-        "float glyph=floor(texture2D(cells,at).r*255.+.5); vec3 color=texture2D(ink,at).rgb;float l=0.;" +
+        "float glyph=floor(texture2D(cells,at).r*255.+.5); vec3 color=texture2D(ink,at).rgb;float l=0.;bool automatic=glyph>254.;" +
         "if(glyph>254.){vec2 q=vec2(at.x,1.-at.y);vec2 stepv=vec2(.3)/grid;" +
         "vec2 off=vec2(.25)/grid;vec3 base=(texture2D(world,q+off).rgb+texture2D(world,q-off).rgb+texture2D(world,q+vec2(off.x,-off.y)).rgb+texture2D(world,q+vec2(-off.x,off.y)).rgb)*.25;l=lum(base);" +
         "float a=lum(texture2D(world,q+vec2(stepv.x,0.)).rgb),b=lum(texture2D(world,q-vec2(stepv.x,0.)).rgb);" +
@@ -27,12 +39,12 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         "float dc=texture2D(world,q+vec2(0.,stepv.y)).a,dd=texture2D(world,q-vec2(0.,stepv.y)).a;" +
         "l=(l*2.+a+b+c+d)/6.;l=clamp(l+min(.18,(abs(a-b)+abs(c-d))*.22)+min(.1,(abs(da-db)+abs(dc-dd))*.3),0.,1.);" +
         "float oldGlyph=0.;float delta=1.;" +
-        "if(encode>1.5&&historyValid>.5){vec4 prev=texture2D(history,q);delta=abs(l-prev.r);oldGlyph=floor(prev.g*255.+.5);if(delta<.08*stability)l=mix(l,prev.r,.65*stability);}" +
+        "if(encode>1.5&&historyValid>.5){vec4 prev=reproject(q,texture2D(world,q).a);if(prev.r>=0.){delta=abs(l-prev.r);oldGlyph=floor(prev.g*255.+.5);if(delta<.08*stability)l=mix(l,prev.r,.65*stability);}}" +
         "glyph=floor(texture2D(ramp,vec2((floor(l*255.)+.5)/256.,.5)).r*255.+.5);" +
         "if(encode>1.5&&historyValid>.5&&delta<.018*stability)glyph=oldGlyph;" +
         "if(encode<1.5&&historyValid>.5)glyph=floor(texture2D(history,q).g*255.+.5);" +
         "color=colored>.5?base:vec3(.8667);}" +
-        "if(encode>1.5){gl_FragColor=vec4(l,glyph/255.,0.,1.);return;}" +
+        "if(encode>1.5){gl_FragColor=vec4(l,glyph/255.,automatic?texture2D(world,vec2(at.x,1.-at.y)).a:0.,1.);return;}" +
         "if(encode>.5){gl_FragColor=vec4(glyph/255.,0.,0.,1.);return;}" +
         "if(viewMode>1.5&&viewMode<2.5){gl_FragColor=vec4(vec3(l),1.);return;}" +
         "if(viewMode>2.5&&viewMode<3.5){gl_FragColor=vec4(vec3(glyph/94.),1.);return;}" +
@@ -40,7 +52,15 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         "float alpha=texture2D(atlas,(tile+local)/vec2(16.,6.)).a;gl_FragColor=vec4(quant(color)*alpha,1.);}";
     private final FloatBuffer quad=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final GpuWorld world=new GpuWorld();
-    private int program,pos,gridLoc,colorLoc,encodeLoc,historyValidLoc,viewModeLoc,paletteLoc,stabilityLoc;
+    private final GpuTimer timer=new GpuTimer();
+    public void gpuTiming(boolean enabled){timer.enable(enabled);requestRender();}
+    public String gpuProfile(){
+        if(!timer.available())return "GPU-таймер недоступен";
+        double[] v=timer.values();
+        if(v[0]<0||v[1]<0||v[2]<0||v[3]<0)return "GPU · ожидание замера";
+        return String.format(java.util.Locale.ROOT,"GPU: тени %.2f · сцена %.2f · глифы %.2f · вывод %.2f мс",v[0],v[1],v[2],v[3]);
+    }
+    private int program,pos,gridLoc,colorLoc,encodeLoc,historyValidLoc,viewModeLoc,paletteLoc,stabilityLoc,deltaLoc,nowLoc,prevLoc,lensNowLoc,lensPrevLoc,farLoc;
     private volatile int viewMode,paletteMode=3;
     private volatile float stability=.7f;
     public void stability(float value){stability=Math.max(0,Math.min(1,value));requestRender();}
@@ -50,8 +70,9 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
     private int historyW,historyH,historyIndex;private Frame historyFrame;private final int[] textures=new int[5];
     private int width=1,height=1;
     public static final class Scene {
-        final float[] vertices,sky;final float clock,clouds;final byte[] atlas;final double x,y,z,yaw,pitch,fov,fog,light;final String ramp;
-        public Scene(float[] vertices,double x,double y,double z,double yaw,double pitch,double fov,double fog,double light,String ramp,byte[] atlas,float[] sky,float clock,float clouds){
+        final float[] vertices,sky,lights,lightColors;final float clock,clouds,specStrength,shininess;final byte[] atlas;final double x,y,z,yaw,pitch,fov,fog,light;final String ramp;
+        public Scene(float[] vertices,double x,double y,double z,double yaw,double pitch,double fov,double fog,double light,String ramp,byte[] atlas,float[] sky,float clock,float clouds,float[] lights,float[] lightColors,float specStrength,float shininess){
+            this.lights=lights;this.lightColors=lightColors;this.specStrength=specStrength;this.shininess=shininess;
             this.sky=sky;this.clock=clock;this.clouds=clouds;this.atlas=atlas;this.vertices=vertices;this.x=x;this.y=y;this.z=z;this.yaw=yaw;this.pitch=pitch;this.fov=fov;this.fog=fog;this.light=light;this.ramp=ramp;
         }
     }
@@ -88,6 +109,7 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
     }
     public void onSurfaceCreated(javax.microedition.khronos.opengles.GL10 unused,javax.microedition.khronos.egl.EGLConfig config){
+        timer.init();
         int v=shader(GL_VERTEX_SHADER,VERT),f=shader(GL_FRAGMENT_SHADER,FRAG);
         program=glCreateProgram();glAttachShader(program,v);glAttachShader(program,f);glLinkProgram(program);
         int[] ok=new int[1];glGetProgramiv(program,GL_LINK_STATUS,ok,0);
@@ -95,6 +117,9 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         glUseProgram(program);pos=glGetAttribLocation(program,"pos");gridLoc=glGetUniformLocation(program,"grid");
         colorLoc=glGetUniformLocation(program,"colored");encodeLoc=glGetUniformLocation(program,"encode");
         historyValidLoc=glGetUniformLocation(program,"historyValid");viewModeLoc=glGetUniformLocation(program,"viewMode");paletteLoc=glGetUniformLocation(program,"paletteMode");stabilityLoc=glGetUniformLocation(program,"stability");
+        deltaLoc=glGetUniformLocation(program,"eyeDelta");nowLoc=glGetUniformLocation(program,"anglesNow");
+        prevLoc=glGetUniformLocation(program,"anglesPrev");lensNowLoc=glGetUniformLocation(program,"lensNow");
+        lensPrevLoc=glGetUniformLocation(program,"lensPrev");farLoc=glGetUniformLocation(program,"farPair");
         String[] names={"cells","ink","atlas","world","ramp"};
         glUniform1i(glGetUniformLocation(program,"history"),7);
         for(int i=0;i<names.length;i++)glUniform1i(glGetUniformLocation(program,names[i]),i);
@@ -116,7 +141,7 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
     private void prepare(Frame frame){
         Scene sc=frame.scene;
         int tex=world.render(sc.vertices,sc.x,sc.y,sc.z,sc.yaw,sc.pitch,sc.fov,sc.fog,sc.light,
-            Math.max(32,frame.w*4),Math.max(32,frame.h*8),width,height,sc.atlas,sc.sky,sc.clock,sc.clouds);
+            Math.max(32,frame.w*4),Math.max(32,frame.h*8),width,height,sc.atlas,sc.sky,sc.clock,sc.clouds,timer,sc.lights,sc.lightColors,sc.specStrength,sc.shininess);
         glUseProgram(program);texture(3,GL_LINEAR);glBindTexture(GL_TEXTURE_2D,tex);
         if(uploaded!=frame){
             glyphBuffer=buffer(glyphBuffer,frame.glyph);colorBuffer=buffer(colorBuffer,frame.color);
@@ -132,7 +157,14 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
             uploaded=frame;
         }
         glUniform2f(gridLoc,frame.w,frame.h);glUniform1f(colorLoc,frame.colored?1:0);
-        glUniform1f(stabilityLoc,stability);updateHistory(frame);
+        Scene prev=historyFrame==null?sc:historyFrame.scene;
+        float aspect=width/(float)Math.max(1,height);
+        float tn=(float)Math.tan(Math.toRadians(sc.fov/2)),tp=(float)Math.tan(Math.toRadians(prev.fov/2));
+        glUniform3f(deltaLoc,(float)(sc.x-prev.x),(float)(sc.y-prev.y),(float)(sc.z-prev.z));
+        glUniform2f(nowLoc,(float)sc.yaw,(float)sc.pitch);glUniform2f(prevLoc,(float)prev.yaw,(float)prev.pitch);
+        glUniform2f(lensNowLoc,tn,tn/aspect);glUniform2f(lensPrevLoc,tp,tp/aspect);
+        glUniform2f(farLoc,(float)Math.max(1,sc.fog),(float)Math.max(1,prev.fog));
+        glUniform1f(stabilityLoc,stability);timer.begin(2);updateHistory(frame);timer.end();
     }
     private void updateHistory(Frame frame){
         if(historyFrame==frame){
@@ -144,7 +176,7 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
             Scene a=historyFrame.scene,b=frame.scene;
             double distance=Math.hypot(Math.hypot(a.x-b.x,a.y-b.y),a.z-b.z);
             double turn=Math.hypot(Math.atan2(Math.sin(a.yaw-b.yaw),Math.cos(a.yaw-b.yaw)),a.pitch-b.pitch);
-            valid=distance<.05&&turn<.015&&a.ramp.equals(b.ramp);
+            valid=distance<5&&turn<.7&&a.ramp.equals(b.ramp)&&Math.abs(a.fov-b.fov)<.01&&Math.abs(a.fog-b.fog)<.01;
         }
         if(historyW!=frame.w||historyH!=frame.h){
             historyW=frame.w;historyH=frame.h;
@@ -175,8 +207,8 @@ public final class GlyphSurface extends GLSurfaceView implements GLSurfaceView.R
         glDrawArrays(GL_TRIANGLE_STRIP,0,4);glDisableVertexAttribArray(pos);
     }
     public void onDrawFrame(javax.microedition.khronos.opengles.GL10 unused){
-        Frame frame=latest;glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);if(frame==null)return;
-        prepare(frame);glUniform1f(viewModeLoc,viewMode);glUniform1f(paletteLoc,paletteMode);glUniform1f(encodeLoc,0);quad();
+        timer.poll();Frame frame=latest;glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);if(frame==null)return;
+        prepare(frame);glUniform1f(viewModeLoc,viewMode);glUniform1f(paletteLoc,paletteMode);glUniform1f(encodeLoc,0);timer.begin(3);quad();timer.end();
         if(captureRequested.getAndSet(false))capture(frame);
     }
     public char cell(int x,int y){

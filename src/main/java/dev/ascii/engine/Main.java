@@ -245,7 +245,7 @@ public class Main extends Activity {
     }
     private void gameMenu(){
         if(game==null)return;game.pause(true);
-        new AlertDialog.Builder(this).setTitle(game.profile()).setItems(new String[]{"Продолжить","Экспорт кадра","Перезапуск","Выйти","Перезагрузить Lua","Диагностика изображения"},(d,n)->safe(()->{
+        new AlertDialog.Builder(this).setTitle(game.profile()+"\n"+game.gpuProfile()).setItems(new String[]{"Продолжить","Экспорт кадра","Перезапуск","Выйти","Перезагрузить Lua","Диагностика изображения","Включить замеры GPU","Выключить замеры GPU","Начать трассировку Lua","Остановить трассировку Lua"},(d,n)->safe(()->{
             if(n==0)game.pause(false);
             if(n==1){
                 GameView current=game;
@@ -258,6 +258,13 @@ public class Main extends Activity {
             if(n==2){Path p=gamePath;stopGame();launch(p,null);}
             if(n==3)stopGame();
             if(n==4){try{flush();game.reload();}finally{game.pause(false);}}
+            if(n==8){game.luaTrace(true);game.pause(false);Toast.makeText(this,"Трассировка включена",Toast.LENGTH_SHORT).show();}
+            if(n==9){String trace=game.luaTraceText();game.luaTrace(false);
+                new AlertDialog.Builder(this).setTitle("Трассировка Lua").setMessage(trace.isEmpty()?"Нет записей":trace)
+                    .setPositiveButton("Продолжить",(dialog,which)->game.pause(false))
+                    .setOnCancelListener(dialog->{if(game!=null)game.pause(false);}).show();}
+            if(n==6||n==7){game.gpuTiming(n==6);game.pause(false);
+                Toast.makeText(this,n==6?"Замеры включены. Откройте меню для результата.":"Замеры выключены",Toast.LENGTH_SHORT).show();}
             if(n==5){
                 new AlertDialog.Builder(this).setTitle("Изображение")
                     .setItems(new String[]{"ASCII","Сцена без ASCII","Яркость ячеек","Индексы глифов","Дальность / туман"},(dialog,mode)->{

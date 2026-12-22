@@ -64,6 +64,7 @@ public final class SceneTools {
     public void remove(String id){buttons.remove(id);timers.remove(id);}
     public static final class Mesh {
         public final List<double[]> vertices=new ArrayList<>(),uv=new ArrayList<>();
+        public double radius;
         public final List<int[]> faces=new ArrayList<>(),faceUV=new ArrayList<>();
     }
     public static Mesh loadObj(Path path)throws IOException{
@@ -75,7 +76,10 @@ public final class SceneTools {
                 try{
                     if(a[0].equals("v")&&a.length>=4){
                         if(m.vertices.size()>=50000)throw new IOException("Лимит вершин");
-                        m.vertices.add(new double[]{Double.parseDouble(a[1]),Double.parseDouble(a[2]),Double.parseDouble(a[3])});
+                        double x=Double.parseDouble(a[1]),y=Double.parseDouble(a[2]),z=Double.parseDouble(a[3]);
+                        if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z))throw new IOException("Координаты OBJ");
+                        m.radius=Math.max(m.radius,Math.sqrt(x*x+y*y+z*z));
+                        m.vertices.add(new double[]{x,y,z});
                     }else if(a[0].equals("vt")&&a.length>=3){
                         if(m.uv.size()>=50000)throw new IOException("Лимит UV");
                         m.uv.add(new double[]{Double.parseDouble(a[1]),Double.parseDouble(a[2])});

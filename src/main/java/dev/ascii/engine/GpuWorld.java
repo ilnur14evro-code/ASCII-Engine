@@ -16,14 +16,15 @@ public final class GpuWorld {
         "precision highp float;varying float d;void main(){vec2 v=fract(d*vec2(1.,255.));v.x-=v.y/255.;gl_FragColor=vec4(v,0.,1.);}";
     private static final String VERT=
         "attribute vec3 p; attribute vec3 n; attribute vec3 rgb;attribute vec3 uvslot;varying vec3 texcoord; uniform vec3 eye; uniform vec2 angle; uniform vec2 lens;" +
-        "uniform float farZ; varying vec3 col; varying vec3 normal; varying float dist;varying vec3 shadowCoord;"+LIGHT_SPACE+
+        "uniform float farZ; varying vec3 col; varying vec3 normal; varying float dist;varying vec3 shadowCoord,worldPos;"+LIGHT_SPACE+
         "void main(){ vec3 q=p-eye; float cy=cos(angle.x),sy=sin(angle.x),cp=cos(angle.y),sp=sin(angle.y);" +
         "float x=q.x*cy-q.z*sy;float b=q.x*sy+q.z*cy;float y=q.y*cp-b*sp;float z=q.y*sp+b*cp;" +
         "gl_Position=vec4(x*lens.x,y*lens.y,((farZ+.05)/(farZ-.05))*z-(.1*farZ/(farZ-.05)),z);" +
-        "col=rgb;normal=n;dist=z;shadowCoord=lightSpace(p);texcoord=uvslot;}";
+        "col=rgb;normal=n;dist=z;worldPos=p;shadowCoord=lightSpace(p);texcoord=uvslot;}";
     private static final String FRAG=
         "precision highp float; varying vec3 col;varying vec3 normal;varying float dist;varying vec3 shadowCoord;" +
-        "uniform float sun;uniform float farZ;uniform sampler2D shadowMap,materials;varying vec3 texcoord;" +
+        "uniform float sun;uniform float farZ;uniform sampler2D shadowMap,materials;varying vec3 texcoord,worldPos;" +
+        "uniform vec3 eye,pointColor[4];uniform vec4 pointPos[4];uniform vec2 specular;" +
         "float depthAt(vec2 uv){return dot(texture2D(shadowMap,uv).rg,vec2(1.,1./255.));}" +
         "void main(){float l=.22+.78*max(0.,dot(normalize(normal),normalize(vec3(-.4,.8,-.3))));" +
         "vec2 uv=shadowCoord.xy*.5+.5;float vis=1.;" +
@@ -33,7 +34,12 @@ public final class GpuWorld {
         "vec3 surface=col;if(texcoord.z>=0.){float id=floor(texcoord.z+.5);" +
         "vec2 tile=vec2(mod(id,4.),floor(id/4.));vec2 tileUV=fract(texcoord.xy);" +
         "tileUV=(tile+vec2(.016)+tileUV*.968)/vec2(4.,2.);surface*=texture2D(materials,tileUV).rgb;}" +
-        "float fog=clamp(dist/farZ,0.,1.);gl_FragColor=vec4(surface*l*sun*(.35+.65*vis)*(1.-fog*.75),fog);}";
+        "vec3 lit=surface*l*sun*(.35+.65*vis);vec3 n=normalize(normal),view=normalize(eye-worldPos);" +
+        "for(int i=0;i<4;i++){vec3 d=pointPos[i].xyz-worldPos;float len=length(d),r=pointPos[i].w;" +
+        "if(r>0.&&len<r&&len>.0001){vec3 dir=d/len;float att=(1.-len/r);att=att*att/(1.+len*len*.05);" +
+        "float diffuse=max(0.,dot(n,dir));float spec=pow(max(0.,dot(n,normalize(dir+view))),specular.y)*specular.x;" +
+        "lit+=pointColor[i]*att*(surface*diffuse+vec3(spec));}}" +
+        "float fog=clamp(dist/farZ,0.,1.);gl_FragColor=vec4(lit*(1.-fog*.75),fog);}";
     private static final String SKY_VERT=
         "attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p,1.,1.);}";
     private static final String SKY_FRAG=
@@ -47,7 +53,7 @@ public final class GpuWorld {
         "gl_FragColor=vec4(tint*(.35+.65*h)+vec3(cloud)*.22,1.);}";
     private int skyProgram,skyPos,skyTint,skyAngle,skyClock,skyClouds;
     private final FloatBuffer skyQuad=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
-    private int program,fb,texture,depth,pa,na,ca,eye,angle,lens,farZ,sun,center;
+    private int program,fb,texture,depth,pa,na,ca,eye,angle,lens,farZ,sun,center,pointPos,pointColor,specular;
     private int shadowProgram,shadowFb,shadowTex,shadowDepth,shadowPos,shadowCenter,uvLoc,materialTex;
     private byte[] uploadedAtlas;private boolean materialReady;
     private FloatBuffer vertices;private int width,height;
@@ -74,6 +80,8 @@ public final class GpuWorld {
         glUseProgram(program);glUniform1i(glGetUniformLocation(program,"shadowMap"),6);
         glUniform1i(glGetUniformLocation(program,"materials"),5);uvLoc=glGetAttribLocation(program,"uvslot");
         int[] mat=new int[1];glGenTextures(1,mat,0);materialTex=mat[0];uploadedAtlas=null;materialReady=false;
+        pointPos=glGetUniformLocation(program,"pointPos[0]");pointColor=glGetUniformLocation(program,"pointColor[0]");
+        specular=glGetUniformLocation(program,"specular");
         shadowPos=glGetAttribLocation(shadowProgram,"p");shadowCenter=glGetUniformLocation(shadowProgram,"shadowCenter");
         int[] a=new int[1];glGenFramebuffers(1,a,0);fb=a[0];glGenTextures(1,a,0);texture=a[0];glGenRenderbuffers(1,a,0);depth=a[0];
         glGenFramebuffers(1,a,0);shadowFb=a[0];glGenTextures(1,a,0);shadowTex=a[0];glGenRenderbuffers(1,a,0);shadowDepth=a[0];
@@ -101,17 +109,19 @@ public final class GpuWorld {
     private void attribute(int loc,int offset){
         vertices.position(offset);glEnableVertexAttribArray(loc);glVertexAttribPointer(loc,3,GL_FLOAT,false,48,vertices);
     }
-    public int render(float[] data,double x,double y,double z,double yaw,double pitch,double fov,double fog,double light,int w,int h,int screenW,int screenH,byte[] atlas,float[] sky,float clock,float clouds){
+    public int render(float[] data,double x,double y,double z,double yaw,double pitch,double fov,double fog,double light,int w,int h,int screenW,int screenH,byte[] atlas,float[] sky,float clock,float clouds,GpuTimer timer,float[] lights,float[] colors,float specStrength,float shininess){
         resize(w,h);glEnable(GL_DEPTH_TEST);glDisable(GL_DITHER);
         if(data.length>0){
             if(vertices==null||vertices.capacity()<data.length)vertices=ByteBuffer.allocateDirect(data.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
             vertices.clear();vertices.put(data);vertices.flip();
         }
+        timer.begin(0);
         glBindFramebuffer(GL_FRAMEBUFFER,shadowFb);glViewport(0,0,512,512);glClearColor(1,1,1,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         if(data.length>0){
             glUseProgram(shadowProgram);glUniform2f(shadowCenter,(float)x,(float)z+15);
             attribute(shadowPos,0);glDrawArrays(GL_TRIANGLES,0,data.length/12);glDisableVertexAttribArray(shadowPos);
         }
+        timer.end();timer.begin(1);
         glBindFramebuffer(GL_FRAMEBUFFER,fb);glViewport(0,0,w,h);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         if(sky[0]>0||sky[1]>0||sky[2]>0||clouds>0){
             glDisable(GL_DEPTH_TEST);glUseProgram(skyProgram);
@@ -123,6 +133,7 @@ public final class GpuWorld {
         if(data.length>0){
             glUseProgram(program);glActiveTexture(GL_TEXTURE6);glBindTexture(GL_TEXTURE_2D,shadowTex);
             glUniform2f(center,(float)x,(float)z+15);glUniform3f(eye,(float)x,(float)y,(float)z);
+            glUniform4fv(pointPos,4,lights,0);glUniform3fv(pointColor,4,colors,0);glUniform2f(specular,specStrength,shininess);
             glUniform2f(angle,(float)yaw,(float)pitch);
             float sx=(float)(1/Math.tan(Math.toRadians(fov/2)));
             glUniform2f(lens,sx,sx*screenW/Math.max(1,screenH));glUniform1f(farZ,(float)Math.max(1,fog));glUniform1f(sun,(float)light);
@@ -136,6 +147,6 @@ public final class GpuWorld {
             attribute(pa,0);attribute(na,3);attribute(ca,6);attribute(uvLoc,9);glDrawArrays(GL_TRIANGLES,0,data.length/12);
             glDisableVertexAttribArray(pa);glDisableVertexAttribArray(na);glDisableVertexAttribArray(ca);glDisableVertexAttribArray(uvLoc);
         }
-        glDisable(GL_DEPTH_TEST);glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,screenW,screenH);return texture;
+        timer.end();glDisable(GL_DEPTH_TEST);glBindFramebuffer(GL_FRAMEBUFFER,0);glViewport(0,0,screenW,screenH);return texture;
     }
 }

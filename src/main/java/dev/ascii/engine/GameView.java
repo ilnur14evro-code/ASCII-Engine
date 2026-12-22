@@ -21,9 +21,17 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private final Map<Integer,Integer> materials=new HashMap<>();
     private final Map<Integer,Vehicle> vehicles=new HashMap<>();
     private double rain,day=1;
+    private final Map<Integer,float[]> pointLights=new LinkedHashMap<>();
+    private float specStrength,shininess=24;
     private final float[] sky={0,0,0};private float clouds;
-    private float[] groundCache;private int groundX,groundZ;private long groundRevision=-1;
+    private double previousCamX,previousCamZ;
+    private final GroundStreamer groundStreamer=new GroundStreamer();
     private final Map<Integer,SceneTools.Mesh> meshes=new HashMap<>();
+    private final Map<Integer,SkeletalRig> rigs=new HashMap<>();
+    private final Map<Integer,TreeMap<Double,SceneTools.Mesh>> meshLods=new HashMap<>();
+    private final Map<Integer,Double> activeLod=new HashMap<>();
+    private final Map<Integer,Integer> sphereLod=new HashMap<>();
+    private SkeletalRig rig(int id){SkeletalRig r=rigs.get(id);if(r==null)throw new LuaError("Скелет не загружен");return r;}
     private final Map<Integer,Double> animations=new HashMap<>();
     private final Animations tracks=new Animations();
     private double sun=1, fogStart=0; private boolean ground=false; private long seed;
@@ -40,7 +48,8 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private int[] palette={0xffdddddd};
     private String ramp=" .,:;irsXA253hMHGS#9B&@"; private boolean color=true,paused,dead;
     private double camX,camY=2,camZ=-5,yaw,pitch,fov=70,elapsed,accum,fog=80;
-    private double physicsMs,luaMs,sceneMs,submitMs;
+    private double physicsMs,luaMs,sceneMs,submitMs,fixedDelta=1.0/60;
+    private boolean physicsPaused,interpolate=true;private int droppedSteps;
     private final double[] frameSamples=new double[240];private int sampleCount,sampleIndex;
     private long last; private int fps,frames; private long stamp; private final Handler handler=new Handler(Looper.getMainLooper());
     public interface Failure {void failed(Exception e);}
@@ -204,6 +213,31 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("particles","emitter",a->{try{tools.emitter(a.checkjstring(1),d(a,2),d(a,3),d(a,4),d(a,5),d(a,6),d(a,7));return none();}
             catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
         lua.bind("particles","stop",a->{tools.stopEmitter(a.checkjstring(1));return none();});
+        lua.bind("resources","meshLod",a->{try{
+            int id=i(a,1);double distance=d(a,3);
+            if(!meshes.containsKey(id)||!Double.isFinite(distance)||distance<=0||rigs.containsKey(id))
+                throw new IOException("Неверный LOD");
+            TreeMap<Double,SceneTools.Mesh> levels=meshLods.computeIfAbsent(id,k->new TreeMap<>());
+            if(levels.size()>=4&&!levels.containsKey(distance))throw new IOException("Лимит LOD");
+            levels.put(distance,SceneTools.loadObj(EngineFiles.resolve(root,a.checkjstring(2))));return none();
+        }catch(IOException e){throw new LuaError(e.toString());}});
+        lua.bind("resources","rig",a->{try{
+            int id=i(a,1);SceneTools.Mesh mesh=meshes.get(id);
+            if(mesh==null||meshLods.containsKey(id))throw new IOException("Нужна модель OBJ без LOD");
+            rigs.put(id,SkeletalRig.load(EngineFiles.resolve(root,a.checkjstring(2)),mesh));return none();
+        }catch(IOException e){throw new LuaError(e.toString());}});
+        lua.bind("animation","rigPlay",a->{try{rig(i(a,1)).play(a.checkjstring(2),a.optboolean(3,true),a.optdouble(4,0));return none();}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("animation","rigLayer",a->{try{rig(i(a,1)).layer(a.isnil(2)?null:a.checkjstring(2),a.optdouble(3,1));return none();}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("animation","rigMorph",a->{try{rig(i(a,1)).morph(a.checkjstring(2),d(a,3));return none();}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("animation","rigSeek",a->{try{rig(i(a,1)).seek(d(a,2));return none();}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("animation","rigSpeed",a->{try{rig(i(a,1)).speed(d(a,2));return none();}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("animation","rigPause",a->{rig(i(a,1)).pause(a.checkboolean(2));return none();});
+        lua.bind("animation","rootMotion",a->{rig(i(a,1)).rootMotion(a.checkboolean(2));return none();});
         lua.bind("animation","play",a->{try{
             tracks.play(world,i(a,1),EngineFiles.resolve(root,a.checkjstring(2)),a.optboolean(3,true),a.optdouble(4,1));return none();
         }catch(IOException|IllegalArgumentException e){throw new LuaError(e.toString());}});
@@ -271,11 +305,11 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             return LuaValue.varargsOf(new LuaValue[]{num(camX),num(camY),num(camZ),num(dx/len),num(dy/len),num(dz/len)});
         });
         lua.bind("camera","fov",a->{fov=Math.max(20,Math.min(120,d(a,1)));return none();});
-        lua.bind("scene","clear",a->{world.clear();meshes.clear();animations.clear();tracks.clear();vehicles.clear();materials.clear();return none();});
+        lua.bind("scene","clear",a->{world.clear();pointLights.clear();meshes.clear();rigs.clear();meshLods.clear();activeLod.clear();sphereLod.clear();animations.clear();tracks.clear();vehicles.clear();materials.clear();return none();});
         lua.bind("entity","sphere",a->{World.Body b=world.add(d(a,1),d(a,2),d(a,3),d(a,4));return num(b.id);});
         lua.bind("entity","remove",a->{int id=i(a,1);tracks.stop(world,id);world.remove(id);
-            meshes.remove(id);materials.remove(id);animations.remove(id);vehicles.remove(id);return none();});
-        lua.bind("entity","position",a->{World.Body b=world.get(i(a,1));if(a.narg()>=4){b.x=d(a,2);b.y=d(a,3);b.z=d(a,4);}return LuaValue.varargsOf(new LuaValue[]{num(b.x),num(b.y),num(b.z)});});
+            meshes.remove(id);rigs.remove(id);meshLods.remove(id);activeLod.remove(id);sphereLod.remove(id);materials.remove(id);animations.remove(id);vehicles.remove(id);return none();});
+        lua.bind("entity","position",a->{World.Body b=world.get(i(a,1));if(a.narg()>=4){b.x=d(a,2);b.y=d(a,3);b.z=d(a,4);b.hasPrevious=false;}return LuaValue.varargsOf(new LuaValue[]{num(b.x),num(b.y),num(b.z)});});
         lua.bind("physics","velocity",a->{World.Body b=world.get(i(a,1));b.vx=d(a,2);b.vy=d(a,3);b.vz=d(a,4);return none();});
         lua.bind("physics","body",a->{World.Body b=world.get(i(a,1));b.mass=Math.max(.001,d(a,2));b.dynamic=a.optboolean(3,true);b.trigger=a.optboolean(4,false);return none();});
         lua.bind("physics","addForce",a->{world.force(i(a,1),d(a,2),d(a,3),d(a,4));return none();});
@@ -284,6 +318,30 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             for(World.Hit hit:world.rayAll(d(a,1),d(a,2),d(a,3),d(a,4),d(a,5),d(a,6),d(a,7))){
                 LuaTable row=new LuaTable();row.set("id",num(hit.id));row.set("distance",num(hit.distance));t.set(n++,row);
             }return t;});
+        lua.bind("physics","pause",a->{physicsPaused=a.checkboolean(1);return none();});
+        lua.bind("physics","fixedDelta",a->{
+            if(a.narg()>0){double h=d(a,1);if(!Double.isFinite(h)||h<.005||h>.05)throw new LuaError("Шаг 0.005–0.05 с");fixedDelta=h;}
+            return num(fixedDelta);
+        });
+        lua.bind("physics","interpolate",a->{interpolate=a.checkboolean(1);return none();});
+        lua.bind("physics","step",a->{
+            if(!physicsPaused)throw new LuaError("Сначала приостановите физику");
+            double h=a.optdouble(1,fixedDelta);if(!Double.isFinite(h)||h<=0||h>.05)throw new LuaError("Неверный шаг");
+            world.step(h,ground?terrain:null);return none();
+        });
+        lua.bind("physics","spring",a->{try{return num(world.spring(i(a,1),i(a,2),d(a,3),d(a,4),d(a,5)));}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("physics","removeJoint",a->{world.removeJoint(i(a,1));return none();});
+        lua.bind("physics","moveCharacter",a->{try{return LuaValue.valueOf(world.moveCharacter(i(a,1),d(a,2),d(a,3),d(a,4),a.optdouble(5,.8),ground?terrain:null));}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("physics","collisionFilter",a->{World.Body b=world.get(i(a,1));b.layer=i(a,2);b.mask=i(a,3);return none();});
+        lua.bind("physics","continuous",a->{world.get(i(a,1)).continuous=a.checkboolean(2);return none();});
+        lua.bind("physics","sweepSphere",a->{
+            World.Sweep hit=world.sweep(d(a,1),d(a,2),d(a,3),d(a,4),d(a,5),d(a,6),d(a,7),d(a,8),a.optint(9,-1));
+            if(hit==null)return LuaValue.NIL;
+            LuaTable t=new LuaTable();t.set("id",num(hit.id));t.set("distance",num(hit.distance));
+            t.set("nx",num(hit.nx));t.set("ny",num(hit.ny));t.set("nz",num(hit.nz));return t;
+        });
         lua.bind("physics","triggers",a->{LuaTable t=new LuaTable();int n=1;
             for(World.TriggerEvent e:world.drainTriggers()){
                 LuaTable row=new LuaTable();row.set("a",num(e.a));row.set("b",num(e.b));
@@ -297,6 +355,15 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("world","tile",a->num(terrain.height(i(a,1),i(a,2))));
         lua.bind("world","setHeight",a->{terrain.set(i(a,1),i(a,2),d(a,3));return none();});
         lua.bind("world","biome",a->str(terrain.biome(i(a,1),i(a,2))));
+        lua.bind("scene","pointLight",a->{int id=i(a,1);
+            if(!pointLights.containsKey(id)&&pointLights.size()>=4)throw new LuaError("Лимит точечных источников");
+            float[] light=new float[7];
+            for(int j=0;j<7;j++){double v=d(a,j+2);if(!Double.isFinite(v))throw new LuaError("Параметры света");light[j]=(float)v;}
+            if(light[3]<=0||light[4]<0||light[5]<0||light[6]<0)throw new LuaError("Параметры света");
+            pointLights.put(id,light);return none();});
+        lua.bind("scene","removeLight",a->{pointLights.remove(i(a,1));return none();});
+        lua.bind("scene","specular",a->{specStrength=(float)EngineMath.clamp(d(a,1),0,1);
+            shininess=(float)EngineMath.clamp(d(a,2),1,128);return none();});
         lua.bind("scene","sky",a->{
             // New arrays keep submitted GPU frames immutable.
             for(int j=0;j<3;j++)sky[j]=(float)Math.max(0,Math.min(1,d(a,j+1)));
@@ -339,7 +406,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("debug","timings",a->{LuaTable t=new LuaTable();
             t.set("physicsCpuMs",num(physicsMs));t.set("luaCpuMs",num(luaMs));
             t.set("sceneCpuMs",num(sceneMs));t.set("submitCpuMs",num(submitMs));
-            t.set("frameMs",num(frameMs));return t;
+            t.set("frameMs",num(frameMs));t.set("droppedSteps",num(droppedSteps));return t;
         });
         lua.bind("debug","log",a->{try{
             Path p=EngineFiles.resolve(getContext().getFilesDir().toPath(),"ASCIIEngine/logs/game-"+id+".log");
@@ -350,21 +417,51 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private GlyphSurface.Scene sceneFrame(){
         SceneBatch batch=new SceneBatch();
         if(ground){
-            int x=(int)Math.floor(camX/4)*4,z=(int)Math.floor(camZ/4)*4;
-            if(groundCache==null||x!=groundX||z!=groundZ||groundRevision!=terrain.revision()){
-                SceneBatch g=new SceneBatch();g.ground(terrain,x,z);groundCache=g.finish();
-                groundX=x;groundZ=z;groundRevision=terrain.revision();
-            }
-            batch.append(groundCache);
+            terrain.prefetch(camX,camZ,(camX-previousCamX)*60,(camZ-previousCamZ)*60);
+            previousCamX=camX;previousCamZ=camZ;
+            int x=(int)Math.floor(camX/8)*8,z=(int)Math.floor(camZ/8)*8;
+            float[] groundMesh=groundStreamer.request(terrain,x,z);
+            if(groundMesh!=null)batch.append(groundMesh);
         }
+        Frustum frustum=new Frustum(camX,camY,camZ,yaw,pitch,fov,getWidth()/(double)Math.max(1,getHeight()),fog);
         for(World.Body local:world.all()){
-            World.Body b=transformed(local);double dx=b.x-camX,dy=b.y-camY,dz=b.z-camZ;
-            if(dx*dx+dy*dy+dz*dz>(fog+b.r*b.scale)*(fog+b.r*b.scale))continue;
+            World.Body rendered=interpolate?world.interpolated(local,accum/fixedDelta):local;
+            World.Body b=transformed(rendered);double dx=b.x-camX,dy=b.y-camY,dz=b.z-camZ;
+            SceneTools.Mesh mesh=meshes.get(b.id);SkeletalRig rig=rigs.get(b.id);
+            double radius=(mesh==null?b.r:mesh.radius)*b.scale;
+            if(rig==null&&dx*dx+dy*dy+dz*dz>(fog+radius)*(fog+radius))continue;
+            // Animated rigs can move outside their bind-pose bounds.
+            if(rig==null&&!frustum.sphere(b.x,b.y,b.z,radius))continue;
+            double distance=Math.sqrt(dx*dx+dy*dy+dz*dz);
             batch.material(materials.getOrDefault(b.id,-1));
-            SceneTools.Mesh mesh=meshes.get(b.id);if(mesh==null)batch.sphere(b);else batch.mesh(b,mesh);
+            if(mesh==null){
+                int lod=sphereLod.getOrDefault(b.id,0);
+                double size=radius/Math.max(.05,distance);
+                if(lod==0&&size<.05)lod=1;else if(lod==1&&size>.065)lod=0;
+                if(lod==1&&size<.018)lod=2;else if(lod==2&&size>.025)lod=1;
+                sphereLod.put(b.id,lod);
+                if(lod==0)batch.sphere(b);else if(lod==1)batch.sphere(b,5,8);else batch.sphere(b,3,6);
+            }else if(rig!=null)batch.mesh(b,mesh,rig.skin());
+            else{
+                TreeMap<Double,SceneTools.Mesh> levels=meshLods.get(b.id);
+                if(levels!=null){
+                    double current=activeLod.getOrDefault(b.id,0.0);
+                    Map.Entry<Double,SceneTools.Mesh> candidate=levels.floorEntry(distance);
+                    double next=candidate==null?0:candidate.getKey();
+                    if(next>current&&distance>=next*1.1)current=next;
+                    else if(next<current&&distance<current*.9)current=next;
+                    activeLod.put(b.id,current);
+                    if(current!=0&&levels.containsKey(current))mesh=levels.get(current);
+                }
+                batch.mesh(b,mesh);
+            }
         }
         batch.material(-1);for(SceneTools.Particle p:tools.particles())batch.particle(p);
-        return new GlyphSurface.Scene(batch.finish(),camX,camY,camZ,yaw,pitch,fov,fog,sun*day,ramp,textures.pixels(),sky.clone(),(float)elapsed,clouds);
+        float[] lights=new float[16],lightColors=new float[12];int n=0;
+        for(float[] light:pointLights.values()){
+            System.arraycopy(light,0,lights,n*4,4);System.arraycopy(light,4,lightColors,n*3,3);n++;
+        }
+        return new GlyphSurface.Scene(batch.finish(),camX,camY,camZ,yaw,pitch,fov,fog,sun*day,ramp,textures.pixels(),sky.clone(),(float)elapsed,clouds,lights,lightColors,specStrength,shininess);
     }
     @Override public void doFrame(long now){
         if(dead||paused)return;
@@ -376,13 +473,22 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         if(!paused)try{
             elapsed+=dt;accum+=dt;
             long physicsStart=System.nanoTime();double fixedLua=0;
-            while(accum>=1.0/60){
+            int steps=0;
+            while(accum>=fixedDelta&&steps++<8){
+                double step=fixedDelta;
                 Iterator<Map.Entry<Integer,Vehicle>> vi=vehicles.entrySet().iterator();
-                while(vi.hasNext()){Vehicle v=vi.next().getValue();try{v.step(world,terrain,ground,1.0/60);}catch(IllegalArgumentException e){vi.remove();}}
-                tracks.step(world,1.0/60);world.step(1.0/60,ground?terrain:null);tools.step(1.0/60);
-                for(Map.Entry<Integer,Double> anim:animations.entrySet())try{world.get(anim.getKey()).yaw+=anim.getValue()/60;}catch(IllegalArgumentException ignored){}
-                long callStart=System.nanoTime();lua.call("fixedUpdate",num(1.0/60));
-                fixedLua+=(System.nanoTime()-callStart)*1e-6;accum-=1.0/60;}
+                while(vi.hasNext()){Vehicle v=vi.next().getValue();try{if(!physicsPaused)v.step(world,terrain,ground,step);}catch(IllegalArgumentException e){vi.remove();}}
+                for(Map.Entry<Integer,SkeletalRig> entry:rigs.entrySet()){
+                    SkeletalRig rig=entry.getValue();rig.update(step);
+                    double[] delta=rig.rootDelta();World.Body b=world.get(entry.getKey());
+                    double c=Math.cos(b.yaw),s=Math.sin(b.yaw);
+                    b.x+=delta[0]*c-delta[2]*s;b.y+=delta[1];b.z+=delta[0]*s+delta[2]*c;
+                }
+                tracks.step(world,step);if(!physicsPaused)world.step(step,ground?terrain:null);tools.step(step);
+                for(Map.Entry<Integer,Double> anim:animations.entrySet())try{world.get(anim.getKey()).yaw+=anim.getValue()*step;}catch(IllegalArgumentException ignored){}
+                long callStart=System.nanoTime();lua.call("fixedUpdate",num(step));
+                fixedLua+=(System.nanoTime()-callStart)*1e-6;accum-=step;}
+            if(accum>=fixedDelta){droppedSteps+=(int)(accum/fixedDelta);accum%=fixedDelta;}
             physicsMs=(System.nanoTime()-physicsStart)*1e-6-fixedLua;long luaStart=System.nanoTime();
             lua.call("update",num(dt));luaMs=(System.nanoTime()-luaStart)*1e-6+fixedLua;
             Arrays.fill(cells,' ');Arrays.fill(colors,0xffdddddd);Arrays.fill(depth,Double.POSITIVE_INFINITY);
@@ -461,6 +567,10 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         for(String name:readyAudio)try{MediaPlayer m=audio.get(name);if(m!=null){if(p)m.pause();else m.start();}}catch(Exception ignored){}
     }
     public void renderMode(int mode){surface.viewMode(mode);}
+    public void gpuTiming(boolean enabled){surface.gpuTiming(enabled);}
+    public void luaTrace(boolean enabled){lua.trace(enabled);}
+    public String luaTraceText(){return lua.traceText();}
+    public String gpuProfile(){return surface.gpuProfile();}
     public String profile(){
         double[] samples=Arrays.copyOf(frameSamples,sampleCount);Arrays.sort(samples);
         double p95=sampleCount==0?0:samples[Math.min(sampleCount-1,(int)Math.ceil(sampleCount*.95)-1)];
@@ -479,7 +589,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         try{saves.save(id,"terrain",terrain.serialize());}catch(Exception ignored){}
         try{Varargs v=lua.call("onSave",LuaValue.NONE);if(v.narg()>0&&v.arg1().isstring())saves.save(id,"auto",v.arg1().tojstring());}catch(Exception ignored){}
     }
-    public void close(){checkpoint();dead=true;Choreographer.getInstance().removeFrameCallback(this);try{lua.call("shutdown",LuaValue.NONE);}catch(Exception ignored){}
+    public void close(){checkpoint();dead=true;groundStreamer.close();terrain.close();Choreographer.getInstance().removeFrameCallback(this);try{lua.call("shutdown",LuaValue.NONE);}catch(Exception ignored){}
         for(MediaPlayer m:audio.values())m.release();audio.clear();}
     @Override protected void onAttachedToWindow(){super.onAttachedToWindow();
         if(!paused&&!dead)Choreographer.getInstance().postFrameCallback(this);

@@ -34,6 +34,58 @@ Vectors are tables with numeric components or x/y/z/w fields. `vec3.new(x,y,z)`,
 
 `storage.save(slot,text)` and `storage.load(slot)` use the running game's save area. `resources.read(path)` reads a project-local text file. `audio.play(path,loop)` and `audio.stop(path)` control playback.
 
-`ascii.stability(value)` adjusts history smoothing from 0 to 1. History is reset after significant camera movement; the current implementation does not reproject moving surfaces. `entity.scale(id,value)` changes visual scale. Animation keys support optional pitch, scale and easing values linear, smooth or hermite. Physics trigger events can be read with `physics.triggers()`.
+`ascii.stability(value)` adjusts history smoothing from 0 to 1. History is reprojected using camera transforms and scene depth, with depth rejection and resets after large camera changes. Moving objects can still leave artifacts. `entity.scale(id,value)` changes visual scale. Animation keys support optional pitch, scale and easing values linear, smooth or hermite. Physics trigger events can be read with `physics.triggers()`.
 
 `particles.seed(seed)` sets the particle random seed. `particles.emitter(name,x,y,z,rate,speed,life)` creates a bounded emitter and `particles.stop(name)` stops it.
+
+## Скелеты и морфы
+
+Загрузите OBJ через `resources.mesh(path,x,y,z)`, затем вызовите
+`resources.rig(id,rigJsonPath)`. Файл скелета содержит `schema: 1`,
+массив `bones` и массив `weights` по одному элементу на вершину OBJ.
+Кости перечисляются от родителя к детям. `parent` равен -1 для корня,
+иначе это индекс кости с нуля. Поля преобразования `position`, `rotation`
+и `scale` задаются массивами xyz, xyzw и xyz соответственно.
+
+```json
+{
+  "schema": 1,
+  "bones": [{"name": "root", "parent": -1}],
+  "weights": [[[0, 1]], [[0, 1]], [[0, 1]]],
+  "clips": {
+    "move": {
+      "duration": 1,
+      "frames": [
+        {"time": 0, "bones": {"root": {"position": [0, 0, 0]}}},
+        {"time": 1, "bones": {"root": {"position": [1, 0, 0]}}}
+      ]
+    }
+  },
+  "morphs": {"lift": [[0, 0, 1, 0]]}
+}
+```
+
+Вес каждой вершины содержит до четырёх пар индекс кости и вес. Морф
+содержит записи индекс вершины, dx, dy, dz. Доступны
+`animation.rigPlay(id,clip,loop,fadeSeconds)`, `rigLayer(id,clipOrNil,weight)`,
+`rigMorph(id,name,weight)`, `rigSeek(id,seconds)`, `rigSpeed(id,speed)`,
+`rigPause(id,bool)` и `rootMotion(id,bool)`. Скиннинг выполняется на CPU.
+
+## Физика и графика
+
+`physics.fixedDelta(seconds)` меняет фиксированный шаг, `physics.pause(bool)`
+останавливает интеграцию, `physics.step(seconds)` выполняет ручной шаг при
+паузе. `physics.interpolate(bool)` управляет интерполяцией отображения.
+`physics.continuous(id,bool)` включает проверку движения сферы относительно
+статических сфер. `physics.sweepSphere(x,y,z,r,dx,dy,dz,maxDistance,mask)`
+возвращает попадание с id, distance и нормалью или nil.
+`physics.collisionFilter(id,layer,mask)`, `physics.spring(a,b,rest,stiffness,damping)`,
+`physics.removeJoint(id)` и `physics.moveCharacter(id,dx,dy,dz,maxSlope)`
+настраивают фильтры, пружины и перемещение кинематического тела.
+
+`resources.meshLod(id,path,distance)` добавляет до четырёх уровней OBJ.
+`scene.pointLight(id,x,y,z,radius,r,g,b)` добавляет до четырёх источников,
+`scene.removeLight(id)` удаляет источник, `scene.specular(strength,shininess)`
+настраивает блики. GPU-замеры доступны в игровом меню при поддержке
+GL_EXT_disjoint_timer_query. Трассировка Lua сохраняет последние 512 строк
+исполнения и включается в том же меню.

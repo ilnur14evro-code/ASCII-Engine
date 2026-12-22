@@ -11,13 +11,46 @@ public final class LuaRuntime {
     public final Globals globals=new Globals();
     private final Path root; private Path cache; private int budget,checks; private long deadline;
     private final Set<String> loading=new HashSet<>();
+    private final ArrayDeque<LuaClosure> calls=new ArrayDeque<>();
+    private final ArrayDeque<String> trace=new ArrayDeque<>();
+    private boolean tracing;private String lastLine="";private long estimatedAllocation;
+    public void trace(boolean enabled){tracing=enabled;trace.clear();lastLine="";}
+    public String traceText(){return android.text.TextUtils.join("\n",trace);}
+
     private final Map<String,LuaValue> modules=new HashMap<>();
     public LuaRuntime(Path root)throws IOException {
         this.root=root.toAbsolutePath().normalize();
         globals.load(new BaseLib()); globals.load(new PackageLib());
         globals.load(new MathLib()); globals.load(new StringLib()); globals.load(new TableLib());
         globals.load(new DebugLib(){
+            @Override public void onCall(LuaClosure c,Varargs args,LuaValue[] stack){
+                if(calls.size()>=128)throw new LuaError("Лимит глубины вызовов");
+                calls.push(c);super.onCall(c,args,stack);
+            }
+            @Override public void onReturn(){
+                super.onReturn();if(!calls.isEmpty())calls.pop();
+            }
             @Override public void onInstruction(int pc,Varargs v,int top){
+                LuaClosure closure=calls.peek();
+                if(closure!=null&&pc>=0&&pc<closure.p.code.length){
+                    int op=closure.p.code[pc]&63;
+                    if(op==Lua.OP_NEWTABLE){
+                        int ins=closure.p.code[pc],b=(ins>>>23)&511,c=(ins>>>14)&511;
+                        if(b>104||c>104)throw new LuaError("Лимит размера таблицы");
+                        long array=b<8?b:((long)((b&7)+8)<<((b>>3)-1));
+                        long hash=c<8?c:((long)((c&7)+8)<<((c>>3)-1));
+                        if(array+hash>65536)throw new LuaError("Лимит размера таблицы");
+                        estimatedAllocation+=64+(array+hash)*32;
+                    }else if(op==Lua.OP_CLOSURE||op==Lua.OP_CONCAT)estimatedAllocation+=128;
+                    if(estimatedAllocation>16L*1024*1024)throw new LuaError("Лимит выделений Lua за вызов");
+                    if(tracing&&closure.p.lineinfo!=null&&pc<closure.p.lineinfo.length){
+                        int line=closure.p.lineinfo[pc];
+                        String here=closure.p.shortsource()+":"+line+" · "+calls.size();
+                        if(!here.equals(lastLine)){
+                            if(trace.size()>=512)trace.removeFirst();trace.addLast(here);lastLine=here;
+                        }
+                    }
+                }
                 if(--budget<0)throw new LuaError("Превышен лимит инструкций");
                 if((budget&1023)==0 && System.nanoTime()>deadline)throw new LuaError("Превышен лимит времени Lua");
                 super.onInstruction(pc,v,top);
@@ -90,7 +123,7 @@ public final class LuaRuntime {
         try(InputStream in=Files.newInputStream(p)){return globals.load(in,root.relativize(p).toString(),"t",globals);}
     }
     private void begin(int instructions,long millis){
-        budget=instructions;deadline=System.nanoTime()+millis*1_000_000L;
+        budget=instructions;estimatedAllocation=0;deadline=System.nanoTime()+millis*1_000_000L;
     }
     public void start(String entry)throws IOException{begin(300000,500);compile(EngineFiles.resolve(root,entry)).call();checkHeap();}
     public Varargs call(String name,Varargs args) {

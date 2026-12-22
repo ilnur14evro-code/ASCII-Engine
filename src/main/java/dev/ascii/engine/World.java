@@ -5,10 +5,37 @@ import java.util.*;
 public final class World {
     public static final class Body {
         public int id,parent; public double x,y,z,vx,vy,vz,r=1,mass=1,bounce=.2,friction=.5,yaw,pitch,angular,scale=1;
-        public double fx,fy,fz; public boolean dynamic=true,trigger; public int color=0xffdddddd;
+        public double px,py,pz,previousYaw;public boolean hasPrevious;
+        public double fx,fy,fz; public int layer=1,mask=-1; public boolean dynamic=true,trigger,continuous; public int color=0xffdddddd;
     }
     private final Map<Integer,Body> bodies=new LinkedHashMap<>();
-    private int next=1;
+    private int next=1,jointId=1;
+    private static final class Joint {
+        int a,b;double rest,stiffness,damping;
+        Joint(int a,int b,double rest,double stiffness,double damping){
+            this.a=a;this.b=b;this.rest=rest;this.stiffness=stiffness;this.damping=damping;
+        }
+    }
+    private final Map<Integer,Joint> joints=new LinkedHashMap<>();
+    public int spring(int a,int b,double rest,double stiffness,double damping){
+        get(a);get(b);
+        if(a==b||joints.size()>=2048||!Double.isFinite(rest)||rest<0||
+            !Double.isFinite(stiffness)||stiffness<0||!Double.isFinite(damping)||damping<0)
+            throw new IllegalArgumentException("Параметры соединения");
+        int id=jointId++;joints.put(id,new Joint(a,b,rest,stiffness,damping));return id;
+    }
+    public void removeJoint(int id){joints.remove(id);}
+    private void jointForces(){
+        for(Joint j:joints.values()){
+            Body a=get(j.a),b=get(j.b);double x=b.x-a.x,y=b.y-a.y,z=b.z-a.z;
+            double len=Math.sqrt(x*x+y*y+z*z);if(len<1e-9)continue;
+            x/=len;y/=len;z/=len;
+            double speed=(b.vx-a.vx)*x+(b.vy-a.vy)*y+(b.vz-a.vz)*z;
+            double force=j.stiffness*(len-j.rest)+j.damping*speed;
+            if(a.dynamic){a.fx+=x*force;a.fy+=y*force;a.fz+=z*force;}
+            if(b.dynamic){b.fx-=x*force;b.fy-=y*force;b.fz-=z*force;}
+        }
+    }
     private Set<Long> triggerPairs=new HashSet<>();
     private final ArrayDeque<TriggerEvent> triggerEvents=new ArrayDeque<>();
     public static final class TriggerEvent {
@@ -27,14 +54,27 @@ public final class World {
         Body b=new Body();b.id=next++;b.x=x;b.y=y;b.z=z;b.r=Math.max(.001,r);bodies.put(b.id,b);return b;
     }
     public Body get(int id){Body b=bodies.get(id);if(b==null)throw new IllegalArgumentException("Нет объекта "+id);return b;}
-    public void remove(int id){bodies.remove(id);for(Body b:bodies.values())if(b.parent==id)b.parent=0;}
+    public void remove(int id){bodies.remove(id);joints.values().removeIf(j->j.a==id||j.b==id);for(Body b:bodies.values())if(b.parent==id)b.parent=0;}
     public Collection<Body> all(){return bodies.values();}
-    public void clear(){bodies.clear();triggerPairs.clear();triggerEvents.clear();}
+    public void clear(){bodies.clear();joints.clear();triggerPairs.clear();triggerEvents.clear();}
     public double gravity=-9.81;
+    public Body interpolated(Body b,double alpha){
+        if(!b.hasPrevious||!b.dynamic)return b;
+        alpha=EngineMath.clamp(alpha,0,1);
+        Body out=new Body();out.id=b.id;out.parent=b.parent;out.r=b.r;out.scale=b.scale;out.color=b.color;
+        out.x=b.px+(b.x-b.px)*alpha;out.y=b.py+(b.y-b.py)*alpha;out.z=b.pz+(b.z-b.pz)*alpha;
+        out.yaw=b.previousYaw+EngineMath.wrapAngle(b.yaw-b.previousYaw)*alpha;out.pitch=b.pitch;
+        return out;
+    }
     public void step(double dt){step(dt,null);}
     public void step(double dt,Terrain terrain){
+        if(!Double.isFinite(dt)||dt<=0||dt>1)throw new IllegalArgumentException("Шаг физики");
+        jointForces();
         for(Body b:bodies.values())if(b.dynamic){
-            b.yaw+=b.angular*dt;double inv=1/Math.max(.001,b.mass);b.vx+=b.fx*inv*dt;b.vy+=(gravity+b.fy*inv)*dt;b.vz+=b.fz*inv*dt;b.fx=b.fy=b.fz=0;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
+            b.px=b.x;b.py=b.y;b.pz=b.z;b.previousYaw=b.yaw;b.hasPrevious=true;
+            b.yaw+=b.angular*dt;double inv=1/Math.max(.001,b.mass);b.vx+=b.fx*inv*dt;b.vy+=(gravity+b.fy*inv)*dt;b.vz+=b.fz*inv*dt;b.fx=b.fy=b.fz=0;
+            if(b.continuous)moveContinuous(b,dt);
+            else {b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;}
             double floor=terrain==null?0:terrain.surface(b.x,b.z);
             if(b.y<floor+b.r){
                 b.y=floor+b.r;
@@ -47,7 +87,9 @@ public final class World {
         List<Body> a=new ArrayList<>(bodies.values());
         a.sort(Comparator.comparingDouble(b->b.x-b.r));
         for(int i=0;i<a.size();i++)for(int j=i+1;j<a.size();j++){
-            Body p=a.get(i),q=a.get(j);if(q.x-q.r>p.x+p.r)break;if(!p.trigger&&!q.trigger&&!p.dynamic&&!q.dynamic)continue;
+            Body p=a.get(i),q=a.get(j);if(q.x-q.r>p.x+p.r)break;
+            if((p.mask&q.layer)==0||(q.mask&p.layer)==0)continue;
+            if(!p.trigger&&!q.trigger&&!p.dynamic&&!q.dynamic)continue;
             double x=q.x-p.x,y=q.y-p.y,z=q.z-p.z,d=Math.sqrt(x*x+y*y+z*z),r=p.r+q.r;
             if(d>=r)continue;
             if(p.trigger||q.trigger){
@@ -72,6 +114,77 @@ public final class World {
         for(long pair:nextTriggers)if(!triggerPairs.contains(pair))triggerEvent(pair,true);
         for(long pair:triggerPairs)if(!nextTriggers.contains(pair))triggerEvent(pair,false);
         triggerPairs=nextTriggers;
+    }
+    public static final class Sweep {
+        public final int id;public final double distance,nx,ny,nz;
+        Sweep(int id,double distance,double nx,double ny,double nz){
+            this.id=id;this.distance=distance;this.nx=nx;this.ny=ny;this.nz=nz;
+        }
+    }
+    /** Sweeps a sphere along a direction. Distance is in world units. */
+    public Sweep sweep(double x,double y,double z,double radius,double dx,double dy,double dz,double max,int mask){
+        return sweep(x,y,z,radius,dx,dy,dz,max,mask,0,false);
+    }
+    private Sweep sweep(double x,double y,double z,double radius,double dx,double dy,double dz,double max,int mask,int ignore,boolean staticOnly){
+        if(!Double.isFinite(radius)||radius<0||!Double.isFinite(max)||max<0)return null;
+        double len=Math.sqrt(dx*dx+dy*dy+dz*dz);
+        if(!Double.isFinite(len)||len<1e-12)return null;
+        dx/=len;dy/=len;dz/=len;Sweep best=null;double limit=max;
+        for(Body b:bodies.values()){
+            if(b.id==ignore||b.trigger||(b.layer&mask)==0||(staticOnly&&b.dynamic))continue;
+            double ox=x-b.x,oy=y-b.y,oz=z-b.z,r=radius+b.r;
+            double proj=ox*dx+oy*dy+oz*dz,c=ox*ox+oy*oy+oz*oz-r*r;
+            if(c<=1e-9&&proj>=0)continue;
+            double disc=proj*proj-c;if(disc<0)continue;
+            double t=c<=0?0:-proj-Math.sqrt(disc);
+            if(t<0||t>limit)continue;
+            double nx=ox+dx*t,ny=oy+dy*t,nz=oz+dz*t,n=Math.sqrt(nx*nx+ny*ny+nz*nz);
+            if(n<1e-10){nx=-dx;ny=-dy;nz=-dz;}else{nx/=n;ny/=n;nz/=n;}
+            best=new Sweep(b.id,t,nx,ny,nz);limit=t;
+        }return best;
+    }
+    // Continuous motion currently resolves against static, non-trigger spheres.
+    private void moveContinuous(Body b,double dt){
+        double remaining=dt;
+        for(int iter=0;iter<4&&remaining>1e-8;iter++){
+            double speed=Math.sqrt(b.vx*b.vx+b.vy*b.vy+b.vz*b.vz);
+            if(speed<1e-9)return;
+            Sweep hit=sweep(b.x,b.y,b.z,b.r,b.vx,b.vy,b.vz,speed*remaining,b.mask,b.id,true);
+            if(hit==null){b.x+=b.vx*remaining;b.y+=b.vy*remaining;b.z+=b.vz*remaining;return;}
+            double travel=Math.max(0,hit.distance-1e-5),time=travel/speed;
+            b.x+=b.vx*time;b.y+=b.vy*time;b.z+=b.vz*time;remaining-=time;
+            double vn=b.vx*hit.nx+b.vy*hit.ny+b.vz*hit.nz;
+            if(vn>=-1e-9)return;
+            double impulse=-(1+Math.min(b.bounce,get(hit.id).bounce))*vn;
+            b.vx+=impulse*hit.nx;b.vy+=impulse*hit.ny;b.vz+=impulse*hit.nz;
+            b.x+=hit.nx*1e-5;b.y+=hit.ny*1e-5;b.z+=hit.nz*1e-5;
+        }
+    }
+    /** Moves a kinematic sphere and slides along other spheres. Terrain uses a slope and step limit. */
+    public boolean moveCharacter(int id,double dx,double dy,double dz,double maxSlope,Terrain terrain){
+        Body b=get(id);if(b.dynamic)throw new IllegalArgumentException("Нужно кинематическое тело");
+        if(!Double.isFinite(dx)||!Double.isFinite(dy)||!Double.isFinite(dz)||!Double.isFinite(maxSlope))
+            throw new IllegalArgumentException("Неверное перемещение");
+        double oldX=b.x,oldZ=b.z;
+        for(int iter=0;iter<3;iter++){
+            double len=Math.sqrt(dx*dx+dy*dy+dz*dz);if(len<1e-9)break;
+            Sweep hit=sweep(b.x,b.y,b.z,b.r,dx,dy,dz,len,b.mask,id,false);
+            double f=hit==null?1:Math.max(0,hit.distance-1e-5)/len;
+            b.x+=dx*f;b.y+=dy*f;b.z+=dz*f;
+            if(hit==null)break;
+            dx*=1-f;dy*=1-f;dz*=1-f;
+            double dot=dx*hit.nx+dy*hit.ny+dz*hit.nz;
+            if(dot>=0)break;
+            dx-=dot*hit.nx;dy-=dot*hit.ny;dz-=dot*hit.nz;
+        }
+        double floor=terrain==null?0:terrain.surface(b.x,b.z);
+        double rise=floor+(b.r)-b.y;
+        double horizontal=Math.hypot(b.x-oldX,b.z-oldZ);
+        double allowed=Math.tan(Math.max(0,Math.min(1.4,maxSlope)))*horizontal+.3;
+        if(rise>allowed){b.x=oldX;b.z=oldZ;floor=terrain==null?0:terrain.surface(b.x,b.z);}
+        boolean grounded=b.y<=floor+b.r+.03;
+        if(grounded)b.y=floor+b.r;
+        return grounded;
     }
     public static final class Hit {
         public final int id; public final double distance;

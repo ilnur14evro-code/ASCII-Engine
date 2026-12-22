@@ -2,6 +2,7 @@ package dev.ascii.engine;
 
 import org.json.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 public final class Terrain {
     private static final int SIZE=16,MAX=64;
@@ -9,19 +10,61 @@ public final class Terrain {
         protected boolean removeEldestEntry(Map.Entry<Long,double[]> e){return size()>MAX;}
     };
     private final Map<Long,Double> edits=new HashMap<>();
+    private final ThreadPoolExecutor loader=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,
+        new ArrayBlockingQueue<>(32),r->{Thread t=new Thread(r,"terrain-loader");t.setDaemon(true);return t;},
+        new ThreadPoolExecutor.AbortPolicy());
+    private static final class Ready {
+        final long key,epoch;final double[] data;
+        Ready(long key,long epoch,double[] data){this.key=key;this.epoch=epoch;this.data=data;}
+    }
+    private final ConcurrentLinkedQueue<Ready> ready=new ConcurrentLinkedQueue<>();
+    private final Set<Long> pending=new HashSet<>();
+    private volatile long epoch;
+    private static double[] generate(int cx,int cz,long seed){
+        double[] a=new double[SIZE*SIZE];
+        for(int j=0;j<SIZE;j++)for(int i=0;i<SIZE;i++)a[j*SIZE+i]=World.height(cx*SIZE+i,cz*SIZE+j,seed);
+        return a;
+    }
+    /** Called on the game thread. Worker results are committed only for the current seed. */
+    public void prefetch(double x,double z,double vx,double vz){
+        Ready r;while((r=ready.poll())!=null){
+            if(r.epoch==epoch){pending.remove(r.key);if(!chunks.containsKey(r.key))chunks.put(r.key,r.data);}
+        }
+        int cx=(int)Math.floor(x/SIZE),cz=(int)Math.floor(z/SIZE);
+        int px=(int)Math.floor((x+vx*1.5)/SIZE),pz=(int)Math.floor((z+vz*1.5)/SIZE);
+        request(px,pz);
+        for(int d=1;d<=2;d++)for(int j=-d;j<=d;j++)for(int i=-d;i<=d;i++)
+            if(Math.max(Math.abs(i),Math.abs(j))==d)request(cx+i,cz+j);
+        request(cx,cz);
+    }
+    private void request(int x,int z){
+        long k=key(x,z),e=epoch,s=seed;
+        if(chunks.containsKey(k)||pending.size()>=32||!pending.add(k))return;
+        try{loader.execute(()->{
+            if(e!=epoch)return;
+            double[] data=generate(x,z,s);
+            if(e==epoch)ready.add(new Ready(k,e,data));
+        });}catch(RejectedExecutionException ex){pending.remove(k);}
+    }
+    public void close(){epoch++;loader.shutdownNow();pending.clear();ready.clear();}
     private long seed;
     private long revision;
+    /** Immutable-by-convention copy for background mesh generation. */
+    public Terrain snapshot(){
+        Terrain copy=new Terrain();copy.seed=seed;copy.revision=revision;copy.edits.putAll(edits);
+        return copy;
+    }
     public long revision(){return revision;}
     private long key(int x,int z){return ((long)x<<32)^(z&0xffffffffL);}
-    public void seed(long s){seed=s;chunks.clear();edits.clear();revision++;}
+    public void seed(long s){
+        epoch++;loader.getQueue().clear();pending.clear();ready.clear();
+        seed=s;chunks.clear();edits.clear();revision++;
+    }
     public double height(int x,int z){
         Double edit=edits.get(key(x,z));if(edit!=null)return edit;
         int cx=Math.floorDiv(x,SIZE),cz=Math.floorDiv(z,SIZE);long k=key(cx,cz);
         double[] a=chunks.get(k);
-        if(a==null){a=new double[SIZE*SIZE];
-            for(int j=0;j<SIZE;j++)for(int i=0;i<SIZE;i++)a[j*SIZE+i]=World.height(cx*SIZE+i,cz*SIZE+j,seed);
-            chunks.put(k,a);
-        }
+        if(a==null)return World.height(x,z,seed);
         return a[Math.floorMod(z,SIZE)*SIZE+Math.floorMod(x,SIZE)];
     }
     /** Height of the same two triangles used by the terrain mesh. */
