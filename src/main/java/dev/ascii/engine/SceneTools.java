@@ -13,7 +13,23 @@ public final class SceneTools {
         }
     }
     private final List<Particle> particles=new ArrayList<>();
-    private final Random random=new Random();
+    private final Random random=new Random(0);
+    private static final class Emitter {
+        double x,y,z,rate,speed,life,remainder;
+        Emitter(double x,double y,double z,double rate,double speed,double life){
+            this.x=x;this.y=y;this.z=z;this.rate=rate;this.speed=speed;this.life=life;
+        }
+    }
+    private final Map<String,Emitter> emitters=new LinkedHashMap<>();
+    public void seed(long seed){random.setSeed(seed);}
+    public void emitter(String id,double x,double y,double z,double rate,double speed,double life){
+        if(id.length()>64||(!emitters.containsKey(id)&&emitters.size()>=64)||
+            !Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||
+            !Double.isFinite(rate)||rate<0||rate>256||!Double.isFinite(speed)||speed<0||
+            !Double.isFinite(life)||life<=0)throw new IllegalArgumentException("Параметры эмиттера");
+        emitters.put(id,new Emitter(x,y,z,rate,speed,life));
+    }
+    public void stopEmitter(String id){emitters.remove(id);}
     private final Map<String,Double> timers=new LinkedHashMap<>();
     private final Map<String,Rect> buttons=new LinkedHashMap<>();
     public static final class Rect {
@@ -26,6 +42,10 @@ public final class SceneTools {
                 (random.nextDouble()*2-1)*speed,Math.max(.01,life)));
     }
     public void step(double dt){
+        for(Emitter e:emitters.values()){
+            e.remainder+=e.rate*dt;int count=(int)e.remainder;e.remainder-=count;
+            if(count>0)emit(e.x,e.y,e.z,count,e.speed,e.life);
+        }
         Iterator<Particle> it=particles.iterator();
         while(it.hasNext()){Particle p=it.next();p.life-=dt;if(p.life<=0){it.remove();continue;}
             p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=9.81*dt;}

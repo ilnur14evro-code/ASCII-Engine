@@ -8,10 +8,10 @@ import java.util.*;
 /** Transform tracks in local coordinates. Times are seconds, yaw is radians. */
 public final class Animations {
     private static final class Key {
-        double t,x,y,z,yaw,pitch; String easing;
+        double t,x,y,z,yaw,pitch,scale; String easing;
         Key(JSONObject j)throws JSONException {
-            t=j.getDouble("time");x=j.getDouble("x");y=j.getDouble("y");z=j.getDouble("z");yaw=j.optDouble("yaw",0);pitch=j.optDouble("pitch",0);easing=j.optString("easing","linear");
-            if(!Double.isFinite(t)||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||!Double.isFinite(yaw)||t<0)
+            t=j.getDouble("time");x=j.getDouble("x");y=j.getDouble("y");z=j.getDouble("z");yaw=j.optDouble("yaw",0);pitch=j.optDouble("pitch",0);easing=j.optString("easing","linear");scale=j.optDouble("scale",1);
+            if(!Double.isFinite(t)||!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||!Double.isFinite(yaw)||!Double.isFinite(pitch)||!Double.isFinite(scale)||scale<=0||t<0)
                 throw new JSONException("Invalid keyframe");
         }
     }
@@ -35,13 +35,24 @@ public final class Animations {
             World.Body b=world.get(id);stop(world,id);t.wasDynamic=b.dynamic;b.dynamic=false;tracks.put(id,t);apply(b,t,0);
         }catch(JSONException e){throw new IOException("Повреждена анимация",e);}
     }
+    public static double hermite(double a,double b,double ta,double tb,double u){
+        double u2=u*u,u3=u2*u;
+        return (2*u3-3*u2+1)*a+(u3-2*u2+u)*ta+(-2*u3+3*u2)*b+(u3-u2)*tb;
+    }
     private void apply(World.Body b,Track t,double time){
         int lo=0,hi=t.keys.size()-1;
         while(hi-lo>1){int m=(lo+hi)/2;if(t.keys.get(m).t<=time)lo=m;else hi=m;}
         Key a=t.keys.get(lo),c=t.keys.get(hi);double u=Math.max(0,Math.min(1,(time-a.t)/(c.t-a.t)));
         if("smooth".equals(a.easing))u=u*u*(3-2*u);
         b.pitch=a.pitch+(c.pitch-a.pitch)*u;
-        b.x=a.x+(c.x-a.x)*u;b.y=a.y+(c.y-a.y)*u;b.z=a.z+(c.z-a.z)*u;
+        if("hermite".equals(a.easing)){
+            Key prev=t.keys.get(Math.max(0,lo-1)),next=t.keys.get(Math.min(t.keys.size()-1,hi+1));
+            double dt=c.t-a.t;
+            b.x=hermite(a.x,c.x,(c.x-prev.x)/(c.t-prev.t)*dt,(next.x-a.x)/(next.t-a.t)*dt,u);
+            b.y=hermite(a.y,c.y,(c.y-prev.y)/(c.t-prev.t)*dt,(next.y-a.y)/(next.t-a.t)*dt,u);
+            b.z=hermite(a.z,c.z,(c.z-prev.z)/(c.t-prev.t)*dt,(next.z-a.z)/(next.t-a.t)*dt,u);
+        }else{b.x=a.x+(c.x-a.x)*u;b.y=a.y+(c.y-a.y)*u;b.z=a.z+(c.z-a.z)*u;}
+        b.scale=a.scale+(c.scale-a.scale)*u;
         double angle=Math.atan2(Math.sin(c.yaw-a.yaw),Math.cos(c.yaw-a.yaw));b.yaw=a.yaw+angle*u;
     }
     public void step(World world,double dt){

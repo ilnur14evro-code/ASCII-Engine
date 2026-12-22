@@ -21,7 +21,7 @@ public final class SceneBatch {
     }
     private void sphereVertex(World.Body b,double lat,double lon){
         double x=Math.sin(lat)*Math.cos(lon),y=Math.cos(lat),z=Math.sin(lat)*Math.sin(lon);
-        vertex(b.x+x*b.r,b.y+y*b.r,b.z+z*b.r,x,y,z,b.color,lon/(Math.PI*2),lat/Math.PI);
+        vertex(b.x+x*b.r*b.scale,b.y+y*b.r*b.scale,b.z+z*b.r*b.scale,x,y,z,b.color,lon/(Math.PI*2),lat/Math.PI);
     }
     public void sphere(World.Body b){
         for(int i=0;i<8;i++)for(int j=0;j<12;j++){
@@ -32,14 +32,14 @@ public final class SceneBatch {
         }
     }
     public void mesh(World.Body b,SceneTools.Mesh mesh){
-        double c=Math.cos(b.yaw),s=Math.sin(b.yaw);
+        double c=Math.cos(b.yaw),s=Math.sin(b.yaw),cp=Math.cos(b.pitch),sp=Math.sin(b.pitch);
         int faceIndex=0;
         for(int[] f:mesh.faces){
             int[] uv=mesh.faceUV.get(faceIndex++);
             if(used+36>LIMIT)return;
             double[][] p=new double[3][3];
-            for(int i=0;i<3;i++){double[] v=mesh.vertices.get(f[i]);p[i][0]=b.x+v[0]*c-v[2]*s;
-                p[i][1]=b.y+v[1];p[i][2]=b.z+v[0]*s+v[2]*c;}
+            for(int i=0;i<3;i++){double[] v=mesh.vertices.get(f[i]);double vx=v[0]*b.scale,vy=(v[1]*cp-v[2]*sp)*b.scale,vz=(v[1]*sp+v[2]*cp)*b.scale;
+                p[i][0]=b.x+vx*c-vz*s;p[i][1]=b.y+vy;p[i][2]=b.z+vx*s+vz*c;}
             double x=p[1][0]-p[0][0],y=p[1][1]-p[0][1],z=p[1][2]-p[0][2];
             double u=p[2][0]-p[0][0],v=p[2][1]-p[0][1],w=p[2][2]-p[0][2];
             double nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u,len=Math.sqrt(nx*nx+ny*ny+nz*nz);

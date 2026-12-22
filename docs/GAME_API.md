@@ -33,3 +33,7 @@ Vectors are tables with numeric components or x/y/z/w fields. `vec3.new(x,y,z)`,
 ## Storage
 
 `storage.save(slot,text)` and `storage.load(slot)` use the running game's save area. `resources.read(path)` reads a project-local text file. `audio.play(path,loop)` and `audio.stop(path)` control playback.
+
+`ascii.stability(value)` adjusts history smoothing from 0 to 1. History is reset after significant camera movement; the current implementation does not reproject moving surfaces. `entity.scale(id,value)` changes visual scale. Animation keys support optional pitch, scale and easing values linear, smooth or hermite. Physics trigger events can be read with `physics.triggers()`.
+
+`particles.seed(seed)` sets the particle random seed. `particles.emitter(name,x,y,z,rate,speed,life)` creates a bounded emitter and `particles.stop(name)` stops it.

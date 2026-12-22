@@ -39,4 +39,11 @@ public class MathTest {
         assertEquals(2,refs.size());assertEquals("good",refs.get(0).path);
         assertEquals(4,refs.get(0).line);assertEquals("data.txt",refs.get(1).path);
     }
+    @Test public void triggersAndHermite(){
+        World w=new World();w.gravity=0;
+        World.Body a=w.add(0,5,0,1),b=w.add(0,5,0,1);a.trigger=true;b.dynamic=false;
+        w.step(1.0/60);assertTrue(w.drainTriggers().get(0).entered);
+        b.x=10;w.step(1.0/60);assertFalse(w.drainTriggers().get(0).entered);
+        assertEquals(2,Animations.hermite(0,4,4,4,.5),1e-9);
+    }
 }

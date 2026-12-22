@@ -4,7 +4,7 @@ import java.util.*;
 
 public final class World {
     public static final class Body {
-        public int id,parent; public double x,y,z,vx,vy,vz,r=1,mass=1,bounce=.2,friction=.5,yaw,pitch,angular;
+        public int id,parent; public double x,y,z,vx,vy,vz,r=1,mass=1,bounce=.2,friction=.5,yaw,pitch,angular,scale=1;
         public double fx,fy,fz; public boolean dynamic=true,trigger; public int color=0xffdddddd;
     }
     private final Map<Integer,Body> bodies=new LinkedHashMap<>();

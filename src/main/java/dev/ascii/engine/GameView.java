@@ -101,7 +101,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private World.Body transformed(World.Body b){
         if(b.parent==0)return b;
         World.Body out=new World.Body();out.id=b.id;out.x=b.x;out.y=b.y;out.z=b.z;
-        out.yaw=b.yaw;out.pitch=b.pitch;out.r=b.r;out.color=b.color;
+        out.yaw=b.yaw;out.pitch=b.pitch;out.r=b.r;out.scale=b.scale;out.color=b.color;
         int parent=b.parent;
         for(int n=0;parent!=0&&n<2048;n++){
             World.Body p=world.get(parent);double c=Math.cos(p.yaw),s=Math.sin(p.yaw),x=out.x;
@@ -192,11 +192,18 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("entity","color",a->{world.get(i(a,1)).color=i(a,2);return none();});
         lua.bind("entity","parent",a->{World.Body b=world.get(i(a,1));int parent=i(a,2),p=parent;
             for(int n=0;p!=0&&n<2048;n++){if(p==b.id)throw new LuaError("Цикл иерархии");p=world.get(p).parent;}b.parent=parent;return none();});
+        lua.bind("entity","scale",a->{World.Body b=world.get(i(a,1));double scale=d(a,2);
+            if(!Double.isFinite(scale)||scale<=0||scale>1000)throw new LuaError("Неверный масштаб");
+            b.scale=scale;return none();});
         lua.bind("entity","rotate",a->{World.Body b=world.get(i(a,1));b.yaw=d(a,2);b.pitch=a.optdouble(3,0);return none();});
         lua.bind("physics","torque",a->{World.Body b=world.get(i(a,1));b.angular+=d(a,2)/Math.max(.001,b.mass*b.r*b.r);return none();});
         lua.bind("physics","material",a->{World.Body b=world.get(i(a,1));b.bounce=Math.max(0,Math.min(1,d(a,2)));b.friction=Math.max(0,d(a,3));return none();});
         lua.bind("physics","impulse",a->{World.Body b=world.get(i(a,1));b.vx+=d(a,2)/b.mass;b.vy+=d(a,3)/b.mass;b.vz+=d(a,4)/b.mass;return none();});
         lua.bind("particles","emit",a->{tools.emit(d(a,1),d(a,2),d(a,3),i(a,4),d(a,5),d(a,6));return none();});
+        lua.bind("particles","seed",a->{tools.seed(a.checklong(1));return none();});
+        lua.bind("particles","emitter",a->{try{tools.emitter(a.checkjstring(1),d(a,2),d(a,3),d(a,4),d(a,5),d(a,6),d(a,7));return none();}
+            catch(IllegalArgumentException e){throw new LuaError(e.toString());}});
+        lua.bind("particles","stop",a->{tools.stopEmitter(a.checkjstring(1));return none();});
         lua.bind("animation","play",a->{try{
             tracks.play(world,i(a,1),EngineFiles.resolve(root,a.checkjstring(2)),a.optboolean(3,true),a.optdouble(4,1));return none();
         }catch(IOException|IllegalArgumentException e){throw new LuaError(e.toString());}});
@@ -352,7 +359,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         }
         for(World.Body local:world.all()){
             World.Body b=transformed(local);double dx=b.x-camX,dy=b.y-camY,dz=b.z-camZ;
-            if(dx*dx+dy*dy+dz*dz>(fog+b.r)*(fog+b.r))continue;
+            if(dx*dx+dy*dy+dz*dz>(fog+b.r*b.scale)*(fog+b.r*b.scale))continue;
             batch.material(materials.getOrDefault(b.id,-1));
             SceneTools.Mesh mesh=meshes.get(b.id);if(mesh==null)batch.sphere(b);else batch.mesh(b,mesh);
         }
