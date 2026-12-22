@@ -19,7 +19,7 @@ public class HistoryTest {
     new ProjectHistory(files,"demo",1024,s->{if(s.equals(phase))throw new Crash();}).transaction(change);
     throw new AssertionError();
    }catch(Crash expected){}
-   normal.recover();normal.recover();
+   ProjectHistory.recoverAll(files);ProjectHistory.recoverAll(files);
    ok(Arrays.equals(before,ProjectHistory.hash(root))!=phase.equals("committed"));
   }
   String key=normal.history().get(0);

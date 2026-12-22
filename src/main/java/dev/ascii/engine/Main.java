@@ -35,16 +35,36 @@ public class Main extends Activity {
     interface Choice {void choose(int index)throws Exception;}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        android.widget.TextView status=new android.widget.TextView(this);
+        status.setText("Проверка контрольных точек…");
+        setContentView(status);
+        worker.execute(()->{
+            try{
+                dev.ascii.engine.ai.tools.ProjectHistory.recoverAll(getFilesDir().toPath());
+                runOnUiThread(()->{
+                    if(!isFinishing()&&!isDestroyed())startAfterRecovery(b);
+                });
+            }catch(Exception e){
+                android.util.Log.e("ASCIIEngine","Project recovery",e);
+                runOnUiThread(()->{
+                    if(!isFinishing()&&!isDestroyed())
+                        status.setText("Не удалось восстановить проект. Работа с файлами остановлена. Перезапустите приложение.");
+                });
+            }
+        });
+    }
+    private boolean startupReady,deferredIntent;
+    private void startAfterRecovery(Bundle b){
         try{
             fs=new EngineFiles(this);projects=new Projects(fs);library=new Library(fs);packages=new Packages(fs);
             saves=new Saves(fs);mods=new Mods(this,fs);patches=new Patches(fs,packages,library);compiler=new ProjectCompiler(fs,projects);
             library.recover();
             if(b!=null && b.getString("export")!=null){exportFile=Paths.get(b.getString("export"));exportName=b.getString("exportName");}
             show("home");
-            if(b==null)incoming(getIntent());
+            startupReady=true;if(b==null||deferredIntent)incoming(getIntent());
         }catch(Exception e){fail(e);}
     }
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);safe(()->incoming(i));}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(!startupReady){deferredIntent=true;return;}safe(()->incoming(i));}
     private void incoming(Intent i)throws Exception{
         if(i!=null&&Intent.ACTION_VIEW.equals(i.getAction())&&i.getData()!=null)inspect(packages.importFile(this,i.getData()));
     }
@@ -321,7 +341,7 @@ public class Main extends Activity {
         if(game!=null && e.getKeyCode()!=KeyEvent.KEYCODE_BACK){game.key(e.getKeyCode(),e.getAction()!=KeyEvent.ACTION_UP);return true;}
         return super.dispatchKeyEvent(e);
     }
-    @Override public void onBackPressed(){if(game!=null){gameMenu();return;}if(!screen.equals("home"))show("home");else super.onBackPressed();}
+    @Override public void onBackPressed(){if(!startupReady){finish();return;}if(game!=null){gameMenu();return;}if(!screen.equals("home"))show("home");else super.onBackPressed();}
     private void newProject(){
         prompt("Название проекта","",name->safe(()->{
             new AlertDialog.Builder(this).setTitle("Начальный код").setItems(new String[]{"Начать с примера · можно сразу запустить","Пустой файл · написать с нуля"},(d,n)->safe(()->openProject(projects.create(name,n==0)))).show();

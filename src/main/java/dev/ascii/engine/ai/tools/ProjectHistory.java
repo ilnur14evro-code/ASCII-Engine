@@ -90,6 +90,27 @@ public final class ProjectHistory {
     private static void check(Path snap,Path tree)throws IOException{
         if(!Arrays.equals(Files.readAllBytes(snap.resolve("sha256")),hash(tree)))throw new IOException("tree mismatch");
     }
+    public static void recoverAll(Path files)throws IOException{
+        synchronized(LOCK){
+            Path projects=files.resolve("ai/projects");
+            if(Files.isSymbolicLink(files.resolve("ai"))||Files.isSymbolicLink(projects))
+                throw new IOException("unsafe history root");
+            if(Files.notExists(projects,NOFOLLOW_LINKS))return;
+            try(DirectoryStream<Path> entries=Files.newDirectoryStream(projects)){
+                for(Path dir:entries){
+                    if(!Files.isDirectory(dir,NOFOLLOW_LINKS))continue;
+                    Path history=dir.resolve("history");
+                    if(!Files.isDirectory(history,NOFOLLOW_LINKS))continue;
+                    String id=dir.getFileName().toString();
+                    boolean interrupted=Files.exists(history.resolve("active"),NOFOLLOW_LINKS);
+                    if(!interrupted&&!Files.isDirectory(files.resolve("ASCIIEngine/projects").resolve(id),NOFOLLOW_LINKS))continue;
+                    ProjectHistory store=new ProjectHistory(files,id,Long.MAX_VALUE);
+                    store.recoverLocked();
+                    wipe(history.resolve("restore-source"));
+                }
+            }
+        }
+    }
     private void cleanup()throws IOException{
         wipe(old);wipe(stage);wipe(h.resolve("pending"));wipe(h.resolve("trash"));
     }

@@ -123,3 +123,6 @@ d9fa1a0: ToolRegistry OK, JNI lifecycle OK. Все семь операций ч�
 
 ### AI-013 · IMPLEMENTED · CHECK_PENDING
 ProjectHistory: полные точки, контроль SHA-256, восстановление файла и дерева, вытеснение по квоте. Тесты запрошены. AI-014 не начат.
+
+### AI-013 · TESTED (ядро) · интеграция CHECK_PENDING
+[51138790601](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51138790601): History OK. Main запускает фоновое восстановление до доступа к проектам. Проверка нового пути запуска ожидается. AI-014 не начат.
