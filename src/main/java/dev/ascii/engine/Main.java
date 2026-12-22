@@ -54,7 +54,10 @@ public class Main extends Activity {
     private void safe(Action a){try{a.run();}catch(Exception e){fail(e);}}
     private void fail(Exception e){
         if(isFinishing())return;
-        new AlertDialog.Builder(this).setTitle("Ошибка").setMessage(e.getMessage()==null?e.toString():e.getMessage()).setPositiveButton("ОК",null).show();
+        android.util.Log.e("ASCIIEngine","Operation failed",e);
+        String detail=e.getMessage()==null?e.toString():e.getMessage();
+        if(e instanceof java.nio.file.AccessDeniedException)detail="Нет доступа к файлу: "+detail;
+        new AlertDialog.Builder(this).setTitle("Не удалось выполнить действие").setMessage(detail).setPositiveButton("ОК",null).show();
     }
     private void message(String title,String s){new AlertDialog.Builder(this).setTitle(title).setMessage(s).setPositiveButton("ОК",null).show();}
     private void prompt(String title,String initial,java.util.function.Consumer<String> action){
@@ -127,11 +130,10 @@ public class Main extends Activity {
         });
     }
     private void homePage()throws Exception{
-        line("ASCII Engine");
-        button("Создать игру",this::newProject);
-        line("Разработка");
-        button("Открыть проекты и редактор",()->show("projects"));
-        if(project!=null)button("Продолжить редактирование",()->openProject(project));
+        line("ASCII Engine · мастерская");
+        line("Создайте проект, напишите Lua и запустите его прямо в редакторе.");
+        button("＋ Создать игру → редактор",this::newProject);
+        if(project!=null&&Files.isDirectory(project))button("Продолжить · "+ProjectManifest.read(project).title,()->openProject(project));
         else {
             for(String id:projects.recent()) {
                 Path recent=EngineFiles.resolve(fs.dir("projects"),id);
@@ -141,7 +143,9 @@ public class Main extends Activity {
                 }
             }
         }
-        line("Установленные игры");
+        line("Мои проекты · редактирование, сборка и удаление");
+        button("Все проекты",()->show("projects"));
+        line("Библиотека · запуск и управление установленными играми");
         button("Открыть библиотеку",()->show("library"));
         button("Установить игру (.agame)",()->openDocument(OPEN_PACKAGE,"*/*"));
         button("Установить обновление (.apatch)",()->openDocument(OPEN_PACKAGE,"*/*"));
@@ -289,7 +293,7 @@ public class Main extends Activity {
     @Override public void onBackPressed(){if(game!=null){gameMenu();return;}if(!screen.equals("home"))show("home");else super.onBackPressed();}
     private void newProject(){
         prompt("Название проекта","",name->safe(()->{
-            new AlertDialog.Builder(this).setTitle("Начальный код").setItems(new String[]{"Пустой файл","Пример: символ за пальцем"},(d,n)->safe(()->openProject(projects.create(name,n==1)))).show();
+            new AlertDialog.Builder(this).setTitle("Начальный код").setItems(new String[]{"Начать с примера · можно сразу запустить","Пустой файл · написать с нуля"},(d,n)->safe(()->openProject(projects.create(name,n==0)))).show();
         }));
     }
     private void openProject(Path p)throws Exception{
