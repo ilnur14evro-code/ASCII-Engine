@@ -9,6 +9,7 @@ public final class ProjectManifest {
     public static final int SCHEMA=2, API=1;
     public String id=UUID.randomUUID().toString(), title="Новый проект", author="", description="", version="1.0.0", entry="main.lua";
     public int api=API;
+    public String runtime="lua";
     public JSONObject json() throws JSONException {
         return new JSONObject().put("schema",SCHEMA).put("format","ascii-engine-project").put("id",id).put("title",title).put("author",author)
             .put("description",description).put("version",version).put("entry",entry).put("api",api);
@@ -23,7 +24,10 @@ public final class ProjectManifest {
             int schema=j.getInt("schema");
             if((schema!=1&&schema!=SCHEMA)||(schema==SCHEMA&&!"ascii-engine-project".equals(j.optString("format"))))
                 throw new IOException("Неизвестная версия манифеста");
-            ProjectManifest m=new ProjectManifest(); m.id=validId(j.getString("id")); m.title=j.getString("title");
+            ProjectManifest m=new ProjectManifest();
+            m.runtime=j.optString("runtime","lua");
+            if(!"lua".equals(m.runtime))throw new IOException("Неизвестная среда: "+m.runtime);
+             m.id=validId(j.getString("id")); m.title=j.getString("title");
             m.author=j.optString("author",""); m.description=j.optString("description",""); m.version=j.getString("version");
             m.entry=j.getString("entry"); EngineFiles.resolve(Paths.get("/entry"),m.entry);
             if(!m.entry.endsWith(".lua")) throw new IOException("Точка входа должна быть Lua");

@@ -13,7 +13,7 @@ import java.nio.file.Path;
 import java.util.*;
 
 public final class GameView extends android.widget.FrameLayout implements SensorEventListener, Choreographer.FrameCallback {
-    private LuaRuntime lua; private final Path root; private final Saves saves; private final String id;
+    private dev.ascii.engine.runtime.GameRuntime lua; private final Path root; private final Saves saves; private final String id;
     private final World world=new World();
     private final SceneTools tools=new SceneTools();
     private final Terrain terrain=new Terrain();
@@ -63,7 +63,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         surface=new GlyphSurface(c);surface.paletteMode(global.getInt("palette",3));addView(surface,new android.widget.FrameLayout.LayoutParams(-1,-1));
         surface.setFocusable(false);setFocusable(true);
         controls=new TouchControls(c,settingsId);addView(controls,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        lua=new LuaRuntime(root,EngineFiles.resolve(c.getFilesDir().toPath(),"ASCIIEngine/cache/lua-v1/"+id));sensors=(SensorManager)c.getSystemService(Context.SENSOR_SERVICE);
+        lua=dev.ascii.engine.runtime.RuntimeRegistry.open(ProjectManifest.read(root),root,EngineFiles.resolve(c.getFilesDir().toPath(),"ASCIIEngine/cache/lua-v1/"+id));sensors=(SensorManager)c.getSystemService(Context.SENSOR_SERVICE);
         ramp=GlyphDensity.measure();
         paint.setTypeface(Typeface.MONOSPACE);paint.setAntiAlias(false);resize();bind();
         try{lua.start(ProjectManifest.read(root).entry);lua.call("init",LuaValue.NONE);
