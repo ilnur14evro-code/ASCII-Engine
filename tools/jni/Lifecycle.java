@@ -63,6 +63,11 @@ public final class Lifecycle {
                     if(rc<0||rc==0&&(out.tokens!=8||out.rate()<=0))throw new AssertionError("generation "+rc);
                     System.out.println("generation rc="+rc+" tokens="+out.tokens+" t/s="+out.rate());
                 }
+                NativeBridge.Stream interrupted=new NativeBridge.Stream(){
+                    @Override void emit(String text){NativeBridge.cancel(request);}
+                };
+                expect(NativeBridge.generate(first,request,new byte[]{97},8,interrupted),-4);
+                if(interrupted.tokens<1)throw new AssertionError("no partial output");
                 cancel(request);
                 expect(NativeBridge.generate(first,request,new byte[]{97},8,new NativeBridge.Stream()),-4);
                 expect(unload(first), 0);

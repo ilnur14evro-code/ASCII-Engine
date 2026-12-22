@@ -72,3 +72,6 @@ JNI decode, поток UTF-8, остановка, метрики, Messenger. К�
 
 ### AI-008 · контрольная сборка SUCCESS · EOS CHECK_PENDING
 [51116444612](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51116444612): apk, publish, lifecycle SUCCESS. Исходники 5c69eb0b18c0632ffe16754b6e1271415ec91596. ASCIIEngine-debug.apk SHA-256 f7ba6d813b74fb37d21e9eb1d07ce895eef1cf70018a5f49edbff92b20bda793. Добавлена отдельная проверка EOS без повторной сборки APK. AI-009 не начат.
+
+### AI-008 · CHECK_PENDING · расширена проверка отмены
+[EOS 51119153792](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51119153792). Сверен однорепличный шаблон без thinking. Реальное устройство не проверено. AI-009 не начат.
