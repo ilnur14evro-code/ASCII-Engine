@@ -42,3 +42,6 @@ Run 51096620505: 83/83, javac Android 35, все пять экспортов JNI
 ### AI-004 · [51106979663](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51106979663)
 CHECK_PENDING
 Добавлен tools/jni/android_pss.py для замеров отдельного процесса. Android и Qwen не проверены. Не повторять APK для изменения инструментов. AI-005 не начат.
+
+### AI-004 · CHECK_PENDING · разделение режимов GGUF
+51106979663: отказ на обрезанном файле ожидаем; затем SIGABRT на валидной модели в llama-model.cpp:2103 (c755a728), mmap несовместим с no_alloc при отображении CPU-буферов. Для пробы установлен NONE, для весов после проверки бюджета восстановлен MMAP при поддержке. APK 9ef57ba содержит этот дефект. Повторный [ai-checkpoint]: проверить три пары PSS, JNI lifecycle OK, Gradle и новый SHA-256 APK. AI-005 не начат.

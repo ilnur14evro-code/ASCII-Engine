@@ -108,7 +108,8 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(load)(JNIEnv* env, jclass, jlong id
         auto params = llama_model_default_params();
         params.n_gpu_layers = 0;
         const bool mmapSupported = llama_supports_mmap();
-        params.load_mode = mmapSupported ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
+        // llama-model.cpp forbids mapped host buffers during no_alloc probing.
+        params.load_mode = LLAMA_LOAD_MODE_NONE;
         params.no_alloc = true;
         params.progress_callback_user_data = &request;
         params.progress_callback = [](float,void* arg) {
@@ -133,6 +134,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_METHOD(load)(JNIEnv* env, jclass, jlong id
         if (needed>budget) return -5;
         if (running.load()!=request) return cancelled;
         params.no_alloc = false;
+        params.load_mode = mmapSupported ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
         params.check_tensors = true;
         Model next(llama_model_load_from_file(file,params),llama_model_free);
         if (running.load()!=request) return cancelled;
