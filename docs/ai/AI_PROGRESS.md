@@ -26,3 +26,6 @@ Run 51093969849 остановился до CMake: setup-android запроси�
 
 ### AI-003 · проверка жизненного цикла
 Добавлен отдельный host JNI CI с реальным llama.cpp, без APK и повторной ARM64-сборки. Статус ARM64 51096620505 при записи: in_progress. Результат host и отзывчивость Android UI пока не подтверждены. AI-004 не начат.
+
+### AI-003 · IMPLEMENTED (ARM64 build passed)
+Run 51096620505: 83/83, javac Android 35, все пять экспортов JNI подтверждены. Run 51097001711 (add501e), lifecycle: in_progress. Не повторять ARM64 без изменения кода. Android UI и Binder требуют отдельной проверки на устройстве. AI-004 не начат.
