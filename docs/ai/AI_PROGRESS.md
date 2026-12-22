@@ -138,3 +138,7 @@ ProjectHistory: полные точки, контроль SHA-256, восста�
 
 ### AI-015 · CHECK_PENDING
 apply_patch и undo_patch, цветной просмотр. Запрошен контрольный APK. AI-016 не начат.
+
+### AI-015 · TESTED (host) · [51144282507](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51144282507)
+Исходники 772aa08c8ee36811464026c8b996aa7e2d7c37fc. lifecycle: Patch OK, apk и publish успешны. ASCIIEngine-debug.apk SHA-256: 573e16a1b5c5e7003798667a49d5dcbbc984e02cf5652dbca04094b1a1d225d8.
+AI-016 не начат.
