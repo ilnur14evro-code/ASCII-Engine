@@ -132,3 +132,6 @@ ProjectHistory: полные точки, контроль SHA-256, восста�
 
 ### AI-014 · IMPLEMENTED · CHECK_PENDING
 Семь операций через /tool, ручное разрешение каждой записи, контроль версии и ProjectHistory. AI-015 не начат.
+
+### AI-014 · TESTED (host) · [51141522223](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51141522223)
+8aa9644: Edit OK, History OK, ToolRegistry OK. Пройдены критерии JVM для семи операций. AI-015 не начат.
