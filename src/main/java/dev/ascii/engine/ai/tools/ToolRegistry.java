@@ -112,15 +112,18 @@ public final class ToolRegistry {
         return done(id,name,Status.FAILED,"");
     }
 
-    public static ToolRegistry project(Path base,String id){
+    public interface Approval {boolean confirm(String details)throws Exception;}
+    public static ToolRegistry project(Path base,String id){return project(base,id,null);}
+    public static ToolRegistry project(Path base,String id,Approval approval){
         Set<String> allow=new HashSet<>(Arrays.asList("text_sha256","list_files","read_file","read_lines",
                 "search_code","get_file_info","get_project_structure","find_definition"));
         ToolRegistry tools=new ToolRegistry(allow::contains);
         if(id==null||id.isEmpty()||id.equals(".")||id.equals("..")||id.matches("(?s).*[/:\\\\\\p{Cntrl}].*"))return tools;
         ReaderScope scope=new ReaderScope(base.resolve(id));
+        if(approval!=null)new ProjectEdits(base,id,approval).install(tools,allow);
         tools.register("get_file_info",m->{
             Path f=scope.file(m.get("path"));
-            return "bytes="+Files.size(f)+" modified_ms="+Files.getLastModifiedTime(f,NOFOLLOW_LINKS).toMillis();
+            return "bytes="+Files.size(f)+" modified_ms="+Files.getLastModifiedTime(f,NOFOLLOW_LINKS).toMillis()+" sha256="+ProjectEdits.version(f);
         },"path");
         tools.register("read_file",m->{
             int page=number(m,"page",100000);

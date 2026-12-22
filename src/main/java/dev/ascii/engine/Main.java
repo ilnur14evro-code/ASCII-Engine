@@ -164,6 +164,8 @@ public class Main extends Activity {
         button("ИИ-ассистент",()->safe(()->{
             ArrayList<String> ids=new ArrayList<>();
             for(Path path:projects.list())ids.add(path.getFileName().toString());
+            flush();
+            editor=null;buffers.clear();tabs.clear();
             startActivity(new Intent(this,dev.ascii.engine.ai.inference.ChatActivity.class)
                 .putStringArrayListExtra("projects",ids)
                 .putExtra("project",project==null?"":project.getFileName().toString()));

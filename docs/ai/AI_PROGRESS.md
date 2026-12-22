@@ -129,3 +129,6 @@ ProjectHistory: полные точки, контроль SHA-256, восста�
 
 ### AI-013 · TESTED (host) · [51140194906](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51140194906)
 9927222: History OK. Подтверждена проверка recoverAll на JVM. AI-014 не начат.
+
+### AI-014 · IMPLEMENTED · CHECK_PENDING
+Семь операций через /tool, ручное разрешение каждой записи, контроль версии и ProjectHistory. AI-015 не начат.

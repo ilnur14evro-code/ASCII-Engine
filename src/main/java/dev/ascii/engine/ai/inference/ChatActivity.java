@@ -24,7 +24,24 @@ public final class ChatActivity extends Activity {
         Messenger service;
         boolean toolCall,toolEos;
         dev.ascii.engine.ai.tools.ToolRegistry tools;
-        void bindTools(){ tools=dev.ascii.engine.ai.tools.ToolRegistry.project(app.getFilesDir().toPath().resolve("ASCIIEngine/projects"),project); }
+        void bindTools(){ tools=dev.ascii.engine.ai.tools.ToolRegistry.project(app.getFilesDir().toPath().resolve("ASCIIEngine/projects"),project,this::approve); }
+        boolean approve(String details)throws Exception{
+            java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicBoolean yes=new java.util.concurrent.atomic.AtomicBoolean();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+                ChatActivity owner=screen;
+                if(owner==null||owner.isFinishing()||owner.isDestroyed()||stopping||!busy){latch.countDown();return;}
+                android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(owner)
+                    .setTitle("Изменить проект?").setMessage(details)
+                    .setNegativeButton("Отмена",null)
+                    .setPositiveButton("Разрешить один раз",(d,i)->yes.set(screen==owner&&!stopping&&busy))
+                    .create();
+                dialog.setOnDismissListener(d->latch.countDown());
+                dialog.show();
+                dialog.getButton(-1).postDelayed(()->{if(dialog.isShowing())dialog.dismiss();},59000);
+            });
+            return latch.await(60,java.util.concurrent.TimeUnit.SECONDS)&&yes.get();
+        }
         String project,model="",question="",note="Подключение…",draft="";
         StringBuilder answer=new StringBuilder();
         long chat,serial;
@@ -82,7 +99,7 @@ public final class ChatActivity extends Activity {
                 m.getData().putBoolean("toolCall",toolCall);
                 m.getData().putString("prompt",toolCall?
                     "Return exactly one JSON tool call with id, name, arguments. Use id "+serial+
-                    " as a string. String args; page/start/count from 1, root path is dot. Available: "+tools.schemas()+"\nTask: "+question.substring(6):question);
+                    " as a string. String args; page/start/count from 1, root path is dot. Use get_file_info sha256. Encode LF %0A, quotes %22, backslash %5C, percent %25 in text and before. Available: "+tools.schemas()+"\nTask: "+question.substring(6):question);
             }
             try{service.send(m);}catch(RemoteException e){onServiceDisconnected(null);}
         }
