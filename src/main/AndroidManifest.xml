@@ -27,5 +27,6 @@
     <activity android:name="dev.ascii.engine.ai.inference.ModelsActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
     <activity android:name="dev.ascii.engine.ai.inference.DownloadActivity" android:exported="false" android:process=":download"/>
     <service android:name="dev.ascii.engine.ai.inference.DownloadService" android:exported="false" android:process=":download" android:foregroundServiceType="dataSync"/>
+    <activity android:name="dev.ascii.engine.ai.inference.ChatActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
     </application>
 </manifest>

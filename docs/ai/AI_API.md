@@ -19,3 +19,6 @@ ProjectCompiler.check(root) → Result.errors, compiled, cached, ok(); build(roo
 
 ### AI-008
 GENERATE=8: requestId, prompt (одна реплика UTF-8 до 32768 байт), arg1=лимит токенов 1..2048 в пределах контекста. CHUNK=9 text, METRICS=10 tokens, tokensPerSecond (включая prefill), reason EOS/LIMIT/CANCELLED/ERROR; затем статус 8. CANCEL с тем же id. Greedy, новый KV на каждый запрос, Qwen35 без thinking, остальные встроенный шаблон llama.cpp или сырой текст при отсутствии шаблона. Последовательность <| во входе запрещена.
+
+### AI-009
+ChatActivity: внутренний Intent projects (ArrayList<String> имён каталогов) и project (текущий или пустая строка). Таблицы assistant.db chats/turns приватны. Отправляется одна реплика, лимит 512. Повтор добавляет вариант ответа. Markdown: заголовки, жирный, строчный и блочный код. История не передаётся модели.

@@ -140,6 +140,13 @@ public class Main extends Activity {
         });
     }
     private void homePage()throws Exception{
+        button("ИИ-ассистент",()->safe(()->{
+            ArrayList<String> ids=new ArrayList<>();
+            for(Path path:projects.list())ids.add(path.getFileName().toString());
+            startActivity(new Intent(this,dev.ascii.engine.ai.inference.ChatActivity.class)
+                .putStringArrayListExtra("projects",ids)
+                .putExtra("project",project==null?"":project.getFileName().toString()));
+        }));
         line("ASCII Engine · мастерская");
         line("Создайте проект, напишите Lua и запустите его прямо в редакторе.");
         button("＋ Создать игру → редактор",this::newProject);
