@@ -38,3 +38,7 @@ Run 51096620505: 83/83, javac Android 35, все пять экспортов JNI
 
 ### AI-004 · APK PASS, GGUF CHECK_PENDING
 [51098964847](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51098964847): lifecycle, apk, publish SUCCESS. Исходники 9ef57bae811ee315c4b78aa0e85179634a2f6bc6. ASCIIEngine-debug.apk SHA-256 4d2b4b0e1b1cdd9d1862d9c9a4f229a0b5450ff11397511269c3d498fb61ea13. Предыдущий lifecycle запускался без аргумента, поэтому три открытия не выполнялись. Теперь обязательный файл в CI. Без повторной APK-сборки. Приёмка после результата lifecycle; Android PSS и Qwen отдельно.
+
+### AI-004 · [51106979663](https://github.com/ilnur14evro-code/ASCII-Engine/actions/runs/51106979663)
+CHECK_PENDING
+Добавлен tools/jni/android_pss.py для замеров отдельного процесса. Android и Qwen не проверены. Не повторять APK для изменения инструментов. AI-005 не начат.
