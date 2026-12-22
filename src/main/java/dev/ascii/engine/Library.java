@@ -27,10 +27,16 @@ public final class Library {
         }
     }
     public synchronized void install(Path content,boolean replace) throws IOException {
+        install(content,replace,null);
+    }
+    public synchronized void install(Path content,boolean replace,String signer) throws IOException {
         ProjectManifest m=ProjectManifest.read(content);
         if(!Files.isRegularFile(EngineFiles.resolve(content,m.entry))) throw new IOException("Нет точки входа");
         Path dest=game(m.id); boolean exists=Files.exists(dest);
         if(exists && !replace) throw new IOException("Игра с таким ID уже установлена");
+        String pinned=stats(m.id).optString("signerFingerprint","");
+        if(exists&&!pinned.isEmpty()&&!pinned.equals(signer))
+            throw new IOException("Ключ автора игры не совпадает");
         Path tmp=Files.createTempDirectory(fs.dir("temporary"),"install-").resolve("game");
         String backup="game-"+m.id+"-"+UUID.randomUUID(); Path old=EngineFiles.resolve(fs.dir("backups"),backup);
         Path j=journal(m.id); boolean moved=false;
@@ -42,6 +48,7 @@ public final class Library {
             EngineFiles.move(tmp,dest);
             JSONObject stats=stats(m.id); long now=System.currentTimeMillis();
             if(!stats.has("installed"))stats.put("installed",now);
+            if(signer!=null&&!signer.isEmpty())stats.put("signerFingerprint",signer);
             stats.put("updated",now); EngineFiles.text(meta(m.id),stats.toString());
             Files.deleteIfExists(j);
         } catch(Exception e){

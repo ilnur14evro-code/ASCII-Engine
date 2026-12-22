@@ -9,7 +9,7 @@ import java.util.*;
 
 public final class LuaRuntime {
     public final Globals globals=new Globals();
-    private final Path root; private int budget,checks; private long deadline;
+    private final Path root; private Path cache; private int budget,checks; private long deadline;
     private final Set<String> loading=new HashSet<>();
     private final Map<String,LuaValue> modules=new HashMap<>();
     public LuaRuntime(Path root)throws IOException {
@@ -25,6 +25,7 @@ public final class LuaRuntime {
         });
         for(String k:new String[]{"debug","package","dofile","loadfile","load","collectgarbage","pcall","xpcall","print","module","luajava","io","os","coroutine"})
             globals.set(k,LuaValue.NIL);
+        org.luaj.vm2.LoadState.install(globals);
         LuaC.install(globals);
         LuaValue strings=globals.get("string"),rep=strings.get("rep");
         strings.set("rep",new VarArgFunction(){public Varargs invoke(Varargs a){
@@ -73,8 +74,19 @@ public final class LuaRuntime {
             }catch(IOException e){throw new LuaError(e.toString());}finally{loading.remove(n);}
         }});
     }
+    public LuaRuntime(Path root,Path cache)throws IOException {
+        this(root);this.cache=cache;
+    }
     public LuaValue compile(Path p)throws IOException{
         if(Files.size(p)>EngineFiles.TEXT_LIMIT)throw new IOException("Слишком большой сценарий");
+        if(cache!=null){
+            Path compiled=EngineFiles.resolve(cache,EngineFiles.sha(p)+".luac");
+            if(Files.isRegularFile(compiled)){
+                try(InputStream in=Files.newInputStream(compiled)){
+                    return globals.load(in,root.relativize(p).toString(),"b",globals);
+                }catch(IOException|LuaError invalid){Files.deleteIfExists(compiled);}
+            }
+        }
         try(InputStream in=Files.newInputStream(p)){return globals.load(in,root.relativize(p).toString(),"t",globals);}
     }
     private void begin(int instructions,long millis){

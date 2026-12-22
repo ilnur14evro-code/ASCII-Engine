@@ -245,7 +245,7 @@ public class Main extends Activity {
     }
     private void gameMenu(){
         if(game==null)return;game.pause(true);
-        new AlertDialog.Builder(this).setTitle(game.profile()).setItems(new String[]{"Продолжить","Экспорт кадра","Перезапуск","Выйти","Перезагрузить Lua"},(d,n)->safe(()->{
+        new AlertDialog.Builder(this).setTitle(game.profile()).setItems(new String[]{"Продолжить","Экспорт кадра","Перезапуск","Выйти","Перезагрузить Lua","Диагностика изображения"},(d,n)->safe(()->{
             if(n==0)game.pause(false);
             if(n==1){
                 GameView current=game;
@@ -258,6 +258,12 @@ public class Main extends Activity {
             if(n==2){Path p=gamePath;stopGame();launch(p,null);}
             if(n==3)stopGame();
             if(n==4){try{flush();game.reload();}finally{game.pause(false);}}
+            if(n==5){
+                new AlertDialog.Builder(this).setTitle("Изображение")
+                    .setItems(new String[]{"ASCII","Сцена без ASCII","Яркость ячеек","Индексы глифов","Дальность / туман"},(dialog,mode)->{
+                        if(game!=null){game.renderMode(mode);game.pause(false);}
+                    }).setOnCancelListener(dialog->{if(game!=null)game.pause(false);}).show();
+            }
         })).setOnCancelListener(d->game.pause(false)).show();
     }
     private void stopGame(){
@@ -276,7 +282,7 @@ public class Main extends Activity {
     @Override public void onBackPressed(){if(game!=null){gameMenu();return;}if(!screen.equals("home"))show("home");else super.onBackPressed();}
     private void newProject(){
         prompt("Название проекта","",name->safe(()->{
-            new AlertDialog.Builder(this).setTitle("Начальный код").setItems(new String[]{"Пустой файл","Базовый цикл с draw()"},(d,n)->safe(()->openProject(projects.create(name,n==1)))).show();
+            new AlertDialog.Builder(this).setTitle("Начальный код").setItems(new String[]{"Пустой файл","Пример: символ за пальцем"},(d,n)->safe(()->openProject(projects.create(name,n==1)))).show();
         }));
     }
     private void openProject(Path p)throws Exception{
@@ -304,6 +310,7 @@ public class Main extends Activity {
             LinearLayout actions=new LinearLayout(this);
             card.addView(actions);
             actions.addView(makeButton("Редактировать",()->openProject(p)),new LinearLayout.LayoutParams(0,-2,2));
+            actions.addView(makeButton("Запуск",()->launch(p,null)),new LinearLayout.LayoutParams(0,-2,1));
             actions.addView(makeButton("Действия",()->projectActions(p,m)),new LinearLayout.LayoutParams(0,-2,1));
             body.addView(card);
         }
@@ -663,7 +670,7 @@ public class Main extends Activity {
     }
     private void installPackage(Packages.Info info,boolean replacing)throws Exception {
         switch(info.type) {
-            case "agame": library.install(info.contents,replacing);break;
+            case "agame": library.install(info.contents,replacing,info.signerFingerprint);break;
             case "apatch": patches.apply(info);break;
             case "aproject":
                 ProjectManifest m=ProjectManifest.read(info.contents);
@@ -745,7 +752,7 @@ public class Main extends Activity {
         try(DirectoryStream<Path> ds=Files.newDirectoryStream(fs.dir("backups"),"game-"+id+"-*")){
             for(Path p:ds)try{ProjectManifest m=ProjectManifest.read(p);if(m.id.equals(id)){paths.add(p);names.add(m.version+" · "+p.getFileName());}}catch(IOException ignored){}
         }
-        choose("Предыдущая версия",names,n->confirm("Восстановить?",names.get(n),()->{library.install(paths.get(n),true);show("library");}));
+        choose("Предыдущая версия",names,n->confirm("Восстановить?",names.get(n),()->{library.install(paths.get(n),true,library.stats(id).optString("signerFingerprint",null));show("library");}));
     }
     private void controls(String id){
         TouchControls layout=new TouchControls(this,id);layout.editing=true;

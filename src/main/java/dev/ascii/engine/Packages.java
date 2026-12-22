@@ -17,7 +17,7 @@ public final class Packages {
     public Packages(EngineFiles fs){this.fs=fs;}
     public static final class Info {
         public JSONObject manifest;
-        public String type,id,version;
+        public String type,id,version,signerFingerprint;
         public long bytes;
         public boolean authenticated;
         public Path contents;
@@ -40,6 +40,7 @@ public final class Packages {
             while(it.hasMoreElements()){
                 ZipEntry e=it.nextElement(); String n=e.getName();
                 if(e.isDirectory()) throw new IOException("Записи каталогов запрещены");
+                if(n.length()>512||n.split("/",-1).length>32)throw new IOException("Слишком глубокий путь");
                 EngineFiles.resolve(dest,n);
                 if(entries.put(n,e)!=null || entries.size()>MAX_ENTRIES) throw new IOException("Повтор записи или слишком много файлов");
                 long size=e.getSize();
@@ -63,6 +64,9 @@ public final class Packages {
                     Signature verifier=Signature.getInstance("SHA256withRSA"); verifier.initVerify(pub); verifier.update(raw);
                     if(!verifier.verify(readSmall(zip,sig,8192))) throw new IOException("Неверная подпись");
                     info.authenticated=true;
+                    byte[] fingerprint=MessageDigest.getInstance("SHA-256").digest(pub.getEncoded());
+                    StringBuilder hex=new StringBuilder();for(byte b:fingerprint)hex.append(String.format(Locale.ROOT,"%02x",b&255));
+                    info.signerFingerprint=hex.toString();
                 } catch(GeneralSecurityException e){throw new IOException(e);}
             }
             if(requireSignature && !info.authenticated) throw new IOException("Требуется доверенная подпись");

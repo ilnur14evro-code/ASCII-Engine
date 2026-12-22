@@ -5,7 +5,7 @@ import java.util.*;
 public final class World {
     public static final class Body {
         public int id,parent; public double x,y,z,vx,vy,vz,r=1,mass=1,bounce=.2,friction=.5,yaw,pitch,angular;
-        public boolean dynamic=true,trigger; public int color=0xffdddddd;
+        public double fx,fy,fz; public boolean dynamic=true,trigger; public int color=0xffdddddd;
     }
     private final Map<Integer,Body> bodies=new LinkedHashMap<>();
     private int next=1;
@@ -21,7 +21,7 @@ public final class World {
     public void step(double dt){step(dt,null);}
     public void step(double dt,Terrain terrain){
         for(Body b:bodies.values())if(b.dynamic){
-            b.yaw+=b.angular*dt;b.vy+=gravity*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
+            b.yaw+=b.angular*dt;double inv=1/Math.max(.001,b.mass);b.vx+=b.fx*inv*dt;b.vy+=(gravity+b.fy*inv)*dt;b.vz+=b.fz*inv*dt;b.fx=b.fy=b.fz=0;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;
             double floor=terrain==null?0:terrain.surface(b.x,b.z);
             if(b.y<floor+b.r){
                 b.y=floor+b.r;
@@ -35,8 +35,8 @@ public final class World {
         for(int i=0;i<a.size();i++)for(int j=i+1;j<a.size();j++){
             Body p=a.get(i),q=a.get(j);if(q.x-q.r>p.x+p.r)break;if(p.trigger||q.trigger||(!p.dynamic&&!q.dynamic))continue;
             double x=q.x-p.x,y=q.y-p.y,z=q.z-p.z,d=Math.sqrt(x*x+y*y+z*z),r=p.r+q.r;
-            if(d>=r||d<1e-8)continue;
-            x/=d;y/=d;z/=d;
+            if(d>=r)continue;
+            if(d<1e-8){x=1;y=0;z=0;d=0;}else{x/=d;y/=d;z/=d;}
             double u=p.dynamic?1/Math.max(.001,p.mass):0,v=q.dynamic?1/Math.max(.001,q.mass):0;
             double fix=(r-d)/(u+v);
             p.x-=x*fix*u;p.y-=y*fix*u;p.z-=z*fix*u;q.x+=x*fix*v;q.y+=y*fix*v;q.z+=z*fix*v;
@@ -45,13 +45,32 @@ public final class World {
                 p.vx-=k*x*u;p.vy-=k*y*u;p.vz-=k*z*u;q.vx+=k*x*v;q.vy+=k*y*v;q.vz+=k*z*v;}
         }
     }
-    public int ray(double x,double y,double z,double dx,double dy,double dz,double max){
-        double len=Math.sqrt(dx*dx+dy*dy+dz*dz);if(len==0)return 0;dx/=len;dy/=len;dz/=len;
-        int hit=0;double best=max;
+    public static final class Hit {
+        public final int id; public final double distance;
+        Hit(int id,double distance){this.id=id;this.distance=distance;}
+    }
+    public List<Hit> rayAll(double x,double y,double z,double dx,double dy,double dz,double max){
+        List<Hit> hits=new ArrayList<>();
+        if(!Double.isFinite(max)||max<0)return hits;
+        double[] o={x,y,z},d={dx,dy,dz};
         for(Body b:bodies.values()){
-            double a=b.x-x,c=b.y-y,e=b.z-z,t=a*dx+c*dy+e*dz,disc=t*t-(a*a+c*c+e*e-b.r*b.r);
-            if(disc>=0){double k=t-Math.sqrt(disc);if(k>=0&&k<best){best=k;hit=b.id;}}
-        }return hit;
+            double t=EngineMath.raySphere(o,d,new double[]{b.x,b.y,b.z},b.r);
+            if(t<=max)hits.add(new Hit(b.id,t));
+        }
+        hits.sort(Comparator.comparingDouble(h->h.distance));return hits;
+    }
+    public int ray(double x,double y,double z,double dx,double dy,double dz,double max){
+        List<Hit> hits=rayAll(x,y,z,dx,dy,dz,max);return hits.isEmpty()?0:hits.get(0).id;
+    }
+    public List<Integer> overlap(double x,double y,double z,double radius){
+        List<Integer> ids=new ArrayList<>();if(radius<0||!Double.isFinite(radius))return ids;
+        for(Body b:bodies.values()){
+            double dx=b.x-x,dy=b.y-y,dz=b.z-z,r=b.r+radius;
+            if(dx*dx+dy*dy+dz*dz<=r*r)ids.add(b.id);
+        }return ids;
+    }
+    public void force(int id,double x,double y,double z){
+        Body b=get(id);if(b.dynamic){b.fx+=x;b.fy+=y;b.fz+=z;}
     }
     private static double hash(int x,int y,long seed){
         long n=x*374761393L+y*668265263L+seed*1442695041L;n=(n^(n>>13))*1274126177L;

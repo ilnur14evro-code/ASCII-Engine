@@ -37,6 +37,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private final TouchControls controls;
     private long downTime,lastTap;private float downX,downY,lastTapX,lastTapY,pinch;private String gesture="";
     private int w=100,h=50; private char[] cells; private int[] colors; private double[] depth;
+    private int[] palette={0xffdddddd};
     private String ramp=" .,:;irsXA253hMHGS#9B&@"; private boolean color=true,paused,dead;
     private double camX,camY=2,camZ=-5,yaw,pitch,fov=70,elapsed,accum,fog=80;
     private long last; private int fps,frames; private long stamp; private final Handler handler=new Handler(Looper.getMainLooper());
@@ -51,7 +52,7 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         surface=new GlyphSurface(c);addView(surface,new android.widget.FrameLayout.LayoutParams(-1,-1));
         surface.setFocusable(false);setFocusable(true);
         controls=new TouchControls(c,settingsId);addView(controls,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        lua=new LuaRuntime(root);sensors=(SensorManager)c.getSystemService(Context.SENSOR_SERVICE);
+        lua=new LuaRuntime(root,EngineFiles.resolve(c.getFilesDir().toPath(),"ASCIIEngine/cache/lua-v1/"+id));sensors=(SensorManager)c.getSystemService(Context.SENSOR_SERVICE);
         ramp=GlyphDensity.measure();
         paint.setTypeface(Typeface.MONOSPACE);paint.setAntiAlias(false);resize();bind();
         try{lua.start(ProjectManifest.read(root).entry);lua.call("init",LuaValue.NONE);
@@ -164,7 +165,15 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
     private static LuaValue num(double n){return LuaValue.valueOf(n);}
     private static LuaValue str(String s){return LuaValue.valueOf(s);}
     private static Varargs none(){return LuaValue.NONE;}
+    private int ink(Varargs a,int index){
+        int n=a.optint(index,1);
+        if(n<1||n>palette.length)throw new LuaError("Индекс палитры");
+        return palette[n-1];
+    }
     private void bind(){
+        EngineMath.bind(lua);
+        Geometry.bind(lua);
+        Noise.bind(lua);
         lua.bind("graphics","pixel",a->{put(i(a,1),i(a,2),'#',a.optint(3,0xffdddddd),-1);return none();});
         lua.bind("graphics","rect",a->{
             int x=i(a,1),y=i(a,2),ww=Math.min(w,Math.max(0,i(a,3))),hh=Math.min(h,Math.max(0,i(a,4)));
@@ -190,6 +199,11 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             tracks.play(world,i(a,1),EngineFiles.resolve(root,a.checkjstring(2)),a.optboolean(3,true),a.optdouble(4,1));return none();
         }catch(IOException|IllegalArgumentException e){throw new LuaError(e.toString());}});
         lua.bind("animation","stop",a->{tracks.stop(world,i(a,1));return none();});
+        lua.bind("animation","pause",a->LuaValue.valueOf(tracks.pause(i(a,1),true)));
+        lua.bind("animation","resume",a->LuaValue.valueOf(tracks.pause(i(a,1),false)));
+        lua.bind("animation","speed",a->LuaValue.valueOf(tracks.speed(i(a,1),d(a,2))));
+        lua.bind("animation","seek",a->LuaValue.valueOf(tracks.seek(world,i(a,1),d(a,2))));
+        lua.bind("animation","state",a->str(tracks.state(i(a,1))));
         lua.bind("animation","spin",a->{int id=i(a,1);world.get(id);animations.put(id,d(a,2));return none();});
         lua.bind("time","start",a->{tools.timer(a.checkjstring(1));return none();});
         lua.bind("time","timer",a->num(tools.time(a.checkjstring(1))));
@@ -201,13 +215,50 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
             World.Body b=world.add(d(a,2),d(a,3),d(a,4),1);b.dynamic=false;meshes.put(b.id,mesh);return num(b.id);
         }catch(IOException e){throw new LuaError(e.toString());}});
         lua.bind("engine","size",a->LuaValue.varargsOf(new LuaValue[]{num(w),num(h)}));
-        lua.bind("ascii","text",a->{text(i(a,1),i(a,2),a.checkjstring(3),0xffdddddd);return none();});
-        lua.bind("ascii","put",a->{String s=a.checkjstring(3);if(!s.isEmpty())put(i(a,1),i(a,2),s.charAt(0),0xffdddddd,-1);return none();});
+        lua.bind("ascii","setPalette",a->{
+            LuaValue t=a.arg(1);t.checktable();int n=t.length();
+            if(n<1||n>256)throw new LuaError("Размер палитры");
+            int[] next=new int[n];for(int j=0;j<n;j++)next[j]=0xff000000|(t.get(j+1).checkint()&0xffffff);
+            palette=next;return none();
+        });
+        lua.bind("ascii","clear",a->{Arrays.fill(cells,' ');Arrays.fill(colors,palette[0]);Arrays.fill(depth,Double.POSITIVE_INFINITY);return none();});
+        lua.bind("ascii","fill",a->{int x=i(a,1),y=i(a,2),ww=Math.min(w,Math.max(0,i(a,3))),hh=Math.min(h,Math.max(0,i(a,4)));
+            String ch=a.optjstring(5,"#");if(!ch.isEmpty())for(int v=0;v<hh;v++)for(int u=0;u<ww;u++)put(x+u,y+v,ch.charAt(0),palette[0],-1);return none();});
+        lua.bind("ascii","rect",a->{int x=i(a,1),y=i(a,2),ww=i(a,3),hh=i(a,4);String ch=a.optjstring(5,"#");
+            if(ww>0&&hh>0&&ww<=4096&&hh<=4096&&!ch.isEmpty()){
+                char c=ch.charAt(0);line(x,y,x+ww-1,y,c,palette[0]);line(x,y+hh-1,x+ww-1,y+hh-1,c,palette[0]);
+                line(x,y,x,y+hh-1,c,palette[0]);line(x+ww-1,y,x+ww-1,y+hh-1,c,palette[0]);
+            }return none();});
+        lua.bind("ascii","blit",a->{int x=i(a,1),y=i(a,2);LuaValue rows=a.arg(3);rows.checktable();
+            for(int j=1;j<=Math.min(h,rows.length());j++)text(x,y+j-1,rows.get(j).checkjstring(),palette[0]);return none();});
+        lua.bind("ascii","text",a->{text(i(a,1),i(a,2),a.checkjstring(3),ink(a,4));return none();});
+        lua.bind("ascii","put",a->{String s=a.checkjstring(3);if(!s.isEmpty())put(i(a,1),i(a,2),s.charAt(0),ink(a,4),-1);return none();});
         lua.bind("ascii","get",a->{int x=i(a,1),y=i(a,2);return str(x>=0&&x<w&&y>=0&&y<h?String.valueOf(depth[y*w+x]<=.01?cells[y*w+x]:surface.cell(x,y)):"");});
-        lua.bind("ascii","line",a->{String s=a.optjstring(5,"#");if(!s.isEmpty())line(i(a,1),i(a,2),i(a,3),i(a,4),s.charAt(0),0xffdddddd);return none();});
+        lua.bind("ascii","line",a->{String s=a.optjstring(5,"#");if(!s.isEmpty())line(i(a,1),i(a,2),i(a,3),i(a,4),s.charAt(0),palette[0]);return none();});
         lua.bind("ascii","gradient",a->{String s=a.checkjstring(1);if(s.length()<2||s.length()>128||!s.matches("[ -~]+"))throw new LuaError("Неверный градиент");ramp=s;return none();});
+        lua.bind("ascii","setGradient",a->{String s=a.checkjstring(1);if(s.length()<2||s.length()>128||!s.matches("[ -~]+"))throw new LuaError("Неверный градиент");ramp=s;return none();});
+        lua.bind("ascii","exportTxt",a->{
+            String name=a.checkjstring(1);
+            if(!name.matches("[A-Za-z0-9_-]{1,64}"))throw new LuaError("Неверное имя экспорта");
+            Path target;
+            try{target=EngineFiles.resolve(getContext().getFilesDir().toPath(),"ASCIIEngine/exports/"+name+".txt");}
+            catch(IOException e){throw new LuaError(e.toString());}
+            surface.exportTextAsync("",text->{try{EngineFiles.text(target,text);}catch(IOException e){failure.failed(e);}});
+            return LuaValue.TRUE;
+        });
         lua.bind("graphics","colorMode",a->{color=a.checkboolean(1);return none();});
         lua.bind("camera","set",a->{camX=d(a,1);camY=d(a,2);camZ=d(a,3);yaw=a.optdouble(4,0);pitch=a.optdouble(5,0);return none();});
+        lua.bind("camera","screenPointToRay",a->{
+            // Normalized screen coordinates, top-left origin, matching the GPU projection.
+            double u=d(a,1),v=d(a,2);
+            double sx=(2*u-1)*Math.tan(Math.toRadians(fov/2));
+            double aspect=getWidth()/(double)Math.max(1,getHeight());
+            double sy=(1-2*v)*Math.tan(Math.toRadians(fov/2))/Math.max(.001,aspect);
+            double b= Math.cos(pitch)-sy*Math.sin(pitch),dy=sy*Math.cos(pitch)+Math.sin(pitch);
+            double dx=sx*Math.cos(yaw)+b*Math.sin(yaw),dz=-sx*Math.sin(yaw)+b*Math.cos(yaw);
+            double len=Math.sqrt(dx*dx+dy*dy+dz*dz);
+            return LuaValue.varargsOf(new LuaValue[]{num(camX),num(camY),num(camZ),num(dx/len),num(dy/len),num(dz/len)});
+        });
         lua.bind("camera","fov",a->{fov=Math.max(20,Math.min(120,d(a,1)));return none();});
         lua.bind("scene","clear",a->{world.clear();meshes.clear();animations.clear();tracks.clear();vehicles.clear();materials.clear();return none();});
         lua.bind("entity","sphere",a->{World.Body b=world.add(d(a,1),d(a,2),d(a,3),d(a,4));return num(b.id);});
@@ -216,6 +267,14 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         lua.bind("entity","position",a->{World.Body b=world.get(i(a,1));if(a.narg()>=4){b.x=d(a,2);b.y=d(a,3);b.z=d(a,4);}return LuaValue.varargsOf(new LuaValue[]{num(b.x),num(b.y),num(b.z)});});
         lua.bind("physics","velocity",a->{World.Body b=world.get(i(a,1));b.vx=d(a,2);b.vy=d(a,3);b.vz=d(a,4);return none();});
         lua.bind("physics","body",a->{World.Body b=world.get(i(a,1));b.mass=Math.max(.001,d(a,2));b.dynamic=a.optboolean(3,true);b.trigger=a.optboolean(4,false);return none();});
+        lua.bind("physics","addForce",a->{world.force(i(a,1),d(a,2),d(a,3),d(a,4));return none();});
+        lua.bind("physics","addImpulse",a->{World.Body b=world.get(i(a,1));if(b.dynamic){double m=Math.max(.001,b.mass);b.vx+=d(a,2)/m;b.vy+=d(a,3)/m;b.vz+=d(a,4)/m;}return none();});
+        lua.bind("physics","raycastAll",a->{LuaTable t=new LuaTable();int n=1;
+            for(World.Hit hit:world.rayAll(d(a,1),d(a,2),d(a,3),d(a,4),d(a,5),d(a,6),d(a,7))){
+                LuaTable row=new LuaTable();row.set("id",num(hit.id));row.set("distance",num(hit.distance));t.set(n++,row);
+            }return t;});
+        lua.bind("physics","overlapSphere",a->{LuaTable t=new LuaTable();int n=1;
+            for(int id:world.overlap(d(a,1),d(a,2),d(a,3),d(a,4)))t.set(n++,num(id));return t;});
         lua.bind("physics","gravity",a->{world.gravity=d(a,1);return none();});
         lua.bind("physics","raycast",a->num(world.ray(d(a,1),d(a,2),d(a,3),d(a,4),d(a,5),d(a,6),d(a,7))));
         lua.bind("world","seed",a->{terrain.seed(a.optlong(1,0));return none();});
@@ -374,12 +433,13 @@ public final class GameView extends android.widget.FrameLayout implements Sensor
         else{surface.onResume();Choreographer.getInstance().postFrameCallback(this);}
         for(String name:readyAudio)try{MediaPlayer m=audio.get(name);if(m!=null){if(p)m.pause();else m.start();}}catch(Exception ignored){}
     }
+    public void renderMode(int mode){surface.viewMode(mode);}
     public String profile(){return fps+" FPS · "+String.format(Locale.ROOT,"%.1f",frameMs)+" мс · "+world.all().size()+" объектов";}
     public void reload()throws IOException{
         LuaRuntime previous=lua;String state=null;
         try{Varargs v=previous.call("onSave",LuaValue.NONE);if(v.narg()>0)state=v.arg1().tojstring();}catch(Exception ignored){}
         try{
-            lua=new LuaRuntime(root);bind();lua.start(ProjectManifest.read(root).entry);lua.call("init",LuaValue.NONE);
+            lua=new LuaRuntime(root,EngineFiles.resolve(getContext().getFilesDir().toPath(),"ASCIIEngine/cache/lua-v1/"+id));bind();lua.start(ProjectManifest.read(root).entry);lua.call("init",LuaValue.NONE);
             if(state!=null)lua.call("onLoad",str(state));
         }catch(Exception e){lua=previous;throw new IOException("Ошибка перезагрузки",e);}
     }

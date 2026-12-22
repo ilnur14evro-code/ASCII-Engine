@@ -71,6 +71,9 @@ public final class Patches {
     }
     public void apply(Packages.Info info)throws IOException{
         if(!info.type.equals("apatch")||!info.authenticated)throw new IOException("Требуется подписанное обновление");
+        String pinned=library.stats(info.id).optString("signerFingerprint","");
+        if(pinned.isEmpty()||!pinned.equals(info.signerFingerprint))
+            throw new IOException("Обновление должно быть подписано ключом установленной игры");
         Path current=library.path(info.id);
         try{
             JSONObject extra=info.manifest.getJSONObject("extra"); ProjectManifest m=ProjectManifest.read(current);
@@ -95,7 +98,7 @@ public final class Patches {
                 ProjectManifest target=ProjectManifest.read(game);
                 if(!target.id.equals(info.id)||!target.version.equals(info.version)||!hash(index(game)).equals(extra.getString("targetHash")))
                     throw new IOException("Целевое состояние не совпадает");
-                library.install(game,true);
+                library.install(game,true,info.signerFingerprint);
             }finally{EngineFiles.delete(stage);}
         }catch(JSONException e){throw new IOException(e);}
     }

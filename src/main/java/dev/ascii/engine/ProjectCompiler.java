@@ -33,7 +33,7 @@ public final class ProjectCompiler {
                 catch(IOException e){r.errors.add(n+": "+e.getMessage());}
             }
             Path marker=EngineFiles.resolve(cache,key+".ok");
-            if(Files.exists(marker)){r.cached++;continue;}
+            if(Files.exists(marker)&&Files.isRegularFile(EngineFiles.resolve(cache,key+".luac"))){r.cached++;continue;}
             try{
                 LuaValue chunk=lua.compile(p);
                 // LuaJ compiles source to a prototype. Persist bytecode for subsequent builds.

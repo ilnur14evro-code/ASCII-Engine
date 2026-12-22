@@ -18,7 +18,7 @@ public final class Projects {
             for(String d:DIRS) Files.createDirectories(EngineFiles.resolve(p,d));
             m.save(p);
             EngineFiles.text(EngineFiles.resolve(p,"main.lua"),template ?
-                "function init()\nend\nfunction update(dt)\nend\nfunction draw()\n  ascii.text(2, 2, 'Hello, ASCII!')\nend\n" : "");
+                "local x, y = 10, 5\nfunction init() end\nfunction update(dt) end\nfunction touchDown(id, u, v)\n  local w, h = engine.size()\n  x, y = math.floor(u*w), math.floor(v*h)\nend\nfunction draw()\n  ascii.clear()\n  ascii.text(1, 1, 'ASCII Engine')\n  ascii.put(x, y, '@')\nend\n" : "");
             touch(m.id); return p;
         } catch(IOException e){ EngineFiles.delete(p); throw e; }
     }
